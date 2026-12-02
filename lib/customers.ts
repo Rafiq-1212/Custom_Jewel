@@ -175,3 +175,18 @@ export async function pictureOf(folder: string, kind: 'sketch' | 'photo', metal:
       : await db()`select file from events where kind = 'product_photo' and file is not null and detail = ${metal} and right(folder, 10) = right(${folder}, 10) order by id desc limit 1`;
   return row?.file ?? null;
 }
+
+/**
+ * A pendant ordered with only the customer's photo, no preview
+ * (app/api/try/photo-order): its design is the upload's own folder, and the
+ * team makes the drawing from it later ("Make it again" in the admin panel).
+ */
+export async function markPhotoOnly(job: string, folder: string): Promise<void> {
+  await db()`update generations set status = 'photo_only', folder = ${folder}, finished_at = now() where id = ${job}`;
+}
+
+/** Photo-only orders a phone has sent today: a cap, as they cost nothing to send. */
+export async function photoOrdersToday(phone: string): Promise<number> {
+  const [row] = await db()`select count(*)::int as n from generations where phone = ${phone} and status = 'photo_only' and created_at > now() - interval '1 day'`;
+  return row.n;
+}

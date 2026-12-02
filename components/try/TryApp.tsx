@@ -9,6 +9,10 @@
  * attaches it to the product form and presses the shop's own button, so the
  * shop's pricing and checkout carry on as usual.
  *
+ * Or the customer skips the preview: "Add to cart with just my photo" puts
+ * the pendant in the cart with only their photo (app/api/try/photo-order),
+ * using none of their designs, and the team makes the design after the order.
+ *
  * The customer may close the window, or browse to other pages, while it is
  * made: it carries on (components/try/pipeline.ts) and the shop page shows a
  * notification when it is ready, which brings them back here.
@@ -46,6 +50,8 @@ interface Design {
   /** False when the product photo could not be made. */
   hasPhoto?: boolean;
   metal?: Metal;
+  /** 'upload' for a pendant ordered with only the photo: its cart picture is that photo. */
+  kind?: 'photo' | 'upload';
   /** The product page it was made on. */
   handle?: string | null;
   title?: string | null;
@@ -83,6 +89,8 @@ export function TryApp() {
   const [crop, setCrop] = React.useState<CropRect>(FULL_CROP);
   /** "job:metal" of a design whose product photo could not be loaded. */
   const [missing, setMissing] = React.useState<string | null>(null);
+  /** Sending the photo for "Add to cart with just my photo". */
+  const [sending, setSending] = React.useState(false);
   const runRef = React.useRef(0);
   const runningRef = React.useRef<string | null>(null);
   const refreshRef = React.useRef(0);
@@ -283,8 +291,30 @@ export function TryApp() {
     const answer = await fetch(`/api/try/picture-key?job=${encodeURIComponent(design.job)}`, { headers: authHeaders() })
       .then((r) => (r.ok ? (r.json() as Promise<{ key?: string }>) : null))
       .catch(() => null);
-    const picture = answer?.key ? `${location.origin}/api/try/image?job=${encodeURIComponent(design.job)}&kind=photo&metal=${chosen}&key=${answer.key}` : undefined;
+    const picture = answer?.key ? `${location.origin}/api/try/image?job=${encodeURIComponent(design.job)}&kind=${design.kind ?? 'photo'}&metal=${chosen}&key=${answer.key}` : undefined;
     tellShop({ type: 'use-design', job: design.job, ref: design.ref, phone: session.phone, metal: chosen, picture, then });
+  };
+
+  /** No preview: the boxed photo is sent as it is and goes straight in the cart; the team makes the design. */
+  const orderWithPhoto = async () => {
+    if (!chosen || !product || sending) return;
+    setError(null);
+    setSending(true);
+    try {
+      const body = new FormData();
+      body.append('file', await cropImageFile(chosen.file, crop));
+      body.append('category', product.category);
+      const answer = await fetch('/api/try/photo-order', { method: 'POST', headers: authHeaders(), body })
+        .then((r) => r.json() as Promise<{ success?: boolean; job?: string; ref?: string; error?: string }>)
+        .catch(() => null);
+      if (!answer?.success || !answer.job) return setError(answer?.error ?? 'We couldn\'t send your photo. Please try again.');
+      unpick();
+      await buy({ job: answer.job, ref: answer.ref ?? '', metal, kind: 'upload' }, 'cart');
+    } catch {
+      setError('We couldn\'t read this photo. Please try another one.');
+    } finally {
+      setSending(false);
+    }
   };
 
   const photoOf = (design: Design) =>
@@ -381,7 +411,24 @@ export function TryApp() {
                 />
               )}
               {(result.photo || (result.hasPhoto !== false && missing !== `${result.job}:${result.metal ?? metal}`)) && (
-                <p className="rounded-xl bg-amber-50 px-4 py-2 text-center text-sm text-amber-900">This is just a preview, not the final image. Your finished pendant may look slightly different.</p>
+                <div className="rounded-xl bg-amber-50 px-4 py-3 text-center text-sm text-amber-900">
+                  <p className="font-medium">This is only a preview for you to see, not the final pendant.</p>
+                  {me?.supportPhone ? (
+                    <p className="mt-1">
+                      For a better idea of how yours will look, talk to our team directly:{' '}
+                      <a href={`tel:${me.supportPhone.replace(/\s/g, '')}`} className="font-semibold underline">
+                        {me.supportPhone}
+                      </a>{' '}
+                      (call or{' '}
+                      <a href={`https://wa.me/${me.supportPhone.replace(/\D/g, '')}`} target="_blank" rel="noopener noreferrer" className="font-semibold underline">
+                        WhatsApp
+                      </a>
+                      ).
+                    </p>
+                  ) : (
+                    <p className="mt-1">For a better idea of how yours will look, contact our team directly.</p>
+                  )}
+                </div>
               )}
               {result.ref && (
                 <p className="text-center text-sm text-slate-500">
@@ -409,7 +456,25 @@ export function TryApp() {
             </section>
           )}
 
-          {!working && !noneLeft && (
+          {noneLeft && me && (
+            <section className="flex flex-col gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+              <p className="font-medium">You&apos;ve used all {me.limit} of your designs.</p>
+              {me.supportPhone ? (
+                <p>
+                  Call or WhatsApp us on{' '}
+                  <a href={`tel:${me.supportPhone.replace(/\s/g, '')}`} className="font-semibold underline">
+                    {me.supportPhone}
+                  </a>{' '}
+                  and we&apos;ll add more for you.
+                </p>
+              ) : (
+                <p>Please contact us and we&apos;ll add more for you.</p>
+              )}
+              <p>You can still order with just your photo below, and our team will make the design for you, or use a design you&apos;ve already made.</p>
+            </section>
+          )}
+
+          {!working && (
             <section className="flex flex-col gap-3">
               {!(context.product && SHOP_PRODUCTS[context.product.handle]) && (
                 <fieldset>
@@ -428,16 +493,22 @@ export function TryApp() {
                   </div>
                 </fieldset>
               )}
-              {bothMetals && pickMetal}
+              {bothMetals && (!noneLeft || chosen) && pickMetal}
               {chosen ? (
                 <>
                   <div className="mx-auto w-full max-w-sm">
                     <PhotoCropper src={chosen.url} crop={crop} onChange={setCrop} />
                   </div>
-                  <button type="button" onClick={() => void create()} disabled={!product} className={primary}>
-                    Create my design
+                  {!noneLeft && (
+                    <button type="button" onClick={() => void create()} disabled={!product || sending} className={primary}>
+                      Create my design
+                    </button>
+                  )}
+                  <button type="button" onClick={() => void orderWithPhoto()} disabled={!product || sending} className={noneLeft ? primary : secondary}>
+                    {sending ? 'Adding to cart…' : 'Skip the preview: add to cart with just my photo'}
                   </button>
-                  <button type="button" onClick={unpick} className={secondary}>
+                  <p className="text-center text-xs text-slate-500">Our team will make your design from this photo after you order.{noneLeft ? '' : ' This doesn\'t use one of your designs.'}</p>
+                  <button type="button" onClick={unpick} disabled={sending} className="self-center text-sm text-slate-500 underline underline-offset-2">
                     Choose another photo
                   </button>
                 </>
@@ -460,24 +531,6 @@ export function TryApp() {
                   {!result && <p className="text-center text-xs text-slate-500">A clear photo of the face, or faces, works best. JPG, PNG or WEBP.</p>}
                 </>
               )}
-            </section>
-          )}
-
-          {noneLeft && me && (
-            <section className="flex flex-col gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-              <p className="font-medium">You&apos;ve used all {me.limit} of your designs.</p>
-              {me.supportPhone ? (
-                <p>
-                  Call or WhatsApp us on{' '}
-                  <a href={`tel:${me.supportPhone.replace(/\s/g, '')}`} className="font-semibold underline">
-                    {me.supportPhone}
-                  </a>{' '}
-                  and we&apos;ll add more for you.
-                </p>
-              ) : (
-                <p>Please contact us and we&apos;ll add more for you.</p>
-              )}
-              <p>You can still use any design you&apos;ve already made, below.</p>
             </section>
           )}
 

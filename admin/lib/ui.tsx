@@ -46,6 +46,7 @@ const STATUS_STYLES: Record<string, string> = {
   left_before_photo: 'bg-slate-100 text-slate-600',
   redo_pending: 'bg-amber-50 text-amber-700',
   redone: 'bg-slate-100 text-slate-600',
+  photo_only: 'bg-violet-50 text-violet-700',
 };
 
 const STATUS_LABELS: Record<string, string> = {
@@ -56,6 +57,7 @@ const STATUS_LABELS: Record<string, string> = {
   left_before_photo: 'Left before the pendant photo',
   redo_pending: 'Drawing again',
   redone: 'Drawn again (out of frame)',
+  photo_only: 'Photo only: no preview, make the design',
 };
 
 export function Status({ status }: { status: string }) {
