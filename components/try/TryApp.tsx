@@ -66,6 +66,11 @@ const primary = 'w-full rounded-full bg-slate-900 px-5 py-3 text-base font-mediu
 const secondary = 'w-full rounded-full border border-slate-300 bg-white px-5 py-3 text-base font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50';
 const STAGE_OF: Record<Pending['step'], Stage> = { drawing: 'inking', photo: 'photo', done: 'done', failed: 'done' };
 
+/** A link that opens a WhatsApp chat with the shop, with a first message ready to send. */
+function whatsApp(phone: string, message: string): string {
+  return `https://wa.me/${phone.replace(/\D/g, '')}?text=${encodeURIComponent(message)}`;
+}
+
 function withToken(session: Session): Record<string, string> {
   return { Authorization: `Bearer ${session.token}` };
 }
@@ -416,22 +421,22 @@ export function TryApp() {
                 />
               )}
               {(result.photo || (result.hasPhoto !== false && missing !== `${result.job}:${result.metal ?? metal}`)) && (
-                <div className="rounded-xl bg-amber-50 px-4 py-3 text-center text-sm text-amber-900">
-                  <p className="font-medium">This is only a preview for you to see, not the final pendant.</p>
-                  {me?.supportPhone ? (
-                    <p className="mt-1">
-                      For a better idea of how yours will look, talk to our team directly:{' '}
-                      <a href={`tel:${me.supportPhone.replace(/\s/g, '')}`} className="font-semibold underline">
-                        {me.supportPhone}
-                      </a>{' '}
-                      (call or{' '}
-                      <a href={`https://wa.me/${me.supportPhone.replace(/\D/g, '')}`} target="_blank" rel="noopener noreferrer" className="font-semibold underline">
-                        WhatsApp
-                      </a>
-                      ).
-                    </p>
-                  ) : (
-                    <p className="mt-1">For a better idea of how yours will look, contact our team directly.</p>
+                <div className="flex flex-col items-center gap-2.5 rounded-xl bg-amber-50 px-4 py-3 text-center text-sm text-amber-900">
+                  <p>
+                    <span className="font-medium">This is a preview. Your final pendant may vary slightly.</span> For a better understanding of how yours will look, talk to our team on WhatsApp{me?.supportPhone ? `: ${me.supportPhone}` : '.'}
+                  </p>
+                  {me?.supportPhone && (
+                    <a
+                      href={whatsApp(me.supportPhone, `Hi True Tribute, I'd like to know more about my pendant${result.ref ? ` (design ${result.ref})` : ''}.`)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-2 rounded-full bg-[#25D366] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#1ebe5b]"
+                    >
+                      <svg viewBox="0 0 24 24" aria-hidden className="h-5 w-5 fill-current">
+                        <path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2Zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8s-.4-.1-.6.1-.7.8-.8 1-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.3-.4.7-1.4a.5.5 0 0 0 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 2.9 2.9 0 0 0-.9 2.2 5 5 0 0 0 1.1 2.7 11.5 11.5 0 0 0 4.4 3.9c1.6.7 2.3.8 3.1.6a2.7 2.7 0 0 0 1.8-1.2 2.2 2.2 0 0 0 .2-1.3c-.1-.1-.3-.2-.5-.3Z" />
+                      </svg>
+                      Chat with us on WhatsApp
+                    </a>
                   )}
                 </div>
               )}
@@ -466,8 +471,8 @@ export function TryApp() {
               <p className="font-medium">You&apos;ve used all {me.limit} of your designs.</p>
               {me.supportPhone ? (
                 <p>
-                  Call or WhatsApp us on{' '}
-                  <a href={`tel:${me.supportPhone.replace(/\s/g, '')}`} className="font-semibold underline">
+                  WhatsApp us on{' '}
+                  <a href={whatsApp(me.supportPhone, 'Hi True Tribute, I have used all my designs. Could you add more for me?')} target="_blank" rel="noopener noreferrer" className="font-semibold underline">
                     {me.supportPhone}
                   </a>{' '}
                   and we&apos;ll add more for you.
