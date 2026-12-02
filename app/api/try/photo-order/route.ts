@@ -1,6 +1,6 @@
 /**
- * POST (multipart: file, category) — a shop customer skips the preview and
- * puts the pendant in their cart with only their photo. Nothing is drawn and
+ * POST (multipart: file, category, photoConsent) — a shop customer skips the
+ * preview and adds the pendant to their cart, or buys it now, with only their photo. Nothing is drawn and
  * none of their designs is used: the photo is kept, and the team makes the
  * design from it after the order ("Make it again" in the admin panel, where
  * it shows as "Photo only").
@@ -11,7 +11,7 @@
 
 import { archive, orderFolder } from '@/lib/archive';
 import { customerOf } from '@/lib/customer-session';
-import { markPhotoOnly, photoOrdersToday } from '@/lib/customers';
+import { markPhotoOnly, photoOrdersToday, recordPhotoConsent } from '@/lib/customers';
 import { designRef } from '@/lib/design-ref';
 import { isCategoryId } from '@/lib/pendant-categories';
 import { trackSketchStarted } from '@/lib/tracking';
@@ -47,5 +47,7 @@ export async function POST(request: Request): Promise<Response> {
   const job = `batches/photo-${folder.slice(-10)}`;
   await trackSketchStarted(job, category, 0, { userId: null, phone }, undefined, upload);
   await markPhotoOnly(job, folder);
+  const consent = form?.get('photoConsent');
+  if (consent === '1' || consent === '0') await recordPhotoConsent(job, consent === '1');
   return Response.json({ success: true, job, ref: designRef(folder) });
 }

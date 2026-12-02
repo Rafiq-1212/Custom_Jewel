@@ -9,8 +9,9 @@
  * attaches it to the product form and presses the shop's own button, so the
  * shop's pricing and checkout carry on as usual.
  *
- * Or the customer skips the preview: "Add to cart with just my photo" puts
- * the pendant in the cart with only their photo (app/api/try/photo-order),
+ * Or the customer skips the preview: "Order now with just this photo" puts
+ * the pendant in the cart, or goes straight to checkout, with only their
+ * photo (app/api/try/photo-order),
  * using none of their designs, and the team makes the design after the order.
  *
  * The customer may close the window, or browse to other pages, while it is
@@ -90,7 +91,9 @@ export function TryApp() {
   /** "job:metal" of a design whose product photo could not be loaded. */
   const [missing, setMissing] = React.useState<string | null>(null);
   /** Sending the photo for "Add to cart with just my photo". */
-  const [sending, setSending] = React.useState(false);
+  const [sending, setSending] = React.useState<'cart' | 'buy' | null>(null);
+  /** May we use the photo and pendant in marketing? Ticked unless the customer unticks it. */
+  const [photoConsent, setPhotoConsent] = React.useState(true);
   const runRef = React.useRef(0);
   const runningRef = React.useRef<string | null>(null);
   const refreshRef = React.useRef(0);
@@ -279,6 +282,7 @@ export function TryApp() {
       url: context.url,
       metal,
       step: 'drawing',
+      photoConsent,
     };
     await keepPhoto(pending.id, file);
     void run(pending, file, session);
@@ -296,24 +300,25 @@ export function TryApp() {
   };
 
   /** No preview: the boxed photo is sent as it is and goes straight in the cart; the team makes the design. */
-  const orderWithPhoto = async () => {
+  const orderWithPhoto = async (then: 'cart' | 'buy') => {
     if (!chosen || !product || sending) return;
     setError(null);
-    setSending(true);
+    setSending(then);
     try {
       const body = new FormData();
       body.append('file', await cropImageFile(chosen.file, crop));
       body.append('category', product.category);
+      body.append('photoConsent', photoConsent ? '1' : '0');
       const answer = await fetch('/api/try/photo-order', { method: 'POST', headers: authHeaders(), body })
         .then((r) => r.json() as Promise<{ success?: boolean; job?: string; ref?: string; error?: string }>)
         .catch(() => null);
       if (!answer?.success || !answer.job) return setError(answer?.error ?? 'We couldn\'t send your photo. Please try again.');
       unpick();
-      await buy({ job: answer.job, ref: answer.ref ?? '', metal, kind: 'upload' }, 'cart');
+      await buy({ job: answer.job, ref: answer.ref ?? '', metal, kind: 'upload' }, then);
     } catch {
       setError('We couldn\'t read this photo. Please try another one.');
     } finally {
-      setSending(false);
+      setSending(null);
     }
   };
 
@@ -499,16 +504,34 @@ export function TryApp() {
                   <div className="mx-auto w-full max-w-sm">
                     <PhotoCropper src={chosen.url} crop={crop} onChange={setCrop} />
                   </div>
+                  <label className="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3 text-sm text-slate-700">
+                    <input type="checkbox" checked={photoConsent} onChange={(e) => setPhotoConsent(e.target.checked)} className="mt-0.5 h-4 w-4 shrink-0 accent-slate-900" />
+                    <span>
+                      We&apos;d love to feature your pendant. You&apos;re happy for True Tribute to use this photo and your pendant design in our marketing, such as our website and social media.
+                      <span className="mt-1 block text-xs text-slate-500">Rather we didn&apos;t? Just untick this box. It won&apos;t change your design or your order in any way.</span>
+                    </span>
+                  </label>
                   {!noneLeft && (
-                    <button type="button" onClick={() => void create()} disabled={!product || sending} className={primary}>
-                      Create my design
-                    </button>
+                    <>
+                      <button type="button" onClick={() => void create()} disabled={!product || sending !== null} className={primary}>
+                        Create my design
+                      </button>
+                      <p className="text-center text-xs font-medium uppercase tracking-wide text-slate-400">or skip the preview</p>
+                    </>
                   )}
-                  <button type="button" onClick={() => void orderWithPhoto()} disabled={!product || sending} className={noneLeft ? primary : secondary}>
-                    {sending ? 'Adding to cart…' : 'Skip the preview: add to cart with just my photo'}
-                  </button>
-                  <p className="text-center text-xs text-slate-500">Our team will make your design from this photo after you order.{noneLeft ? '' : ' This doesn\'t use one of your designs.'}</p>
-                  <button type="button" onClick={unpick} disabled={sending} className="self-center text-sm text-slate-500 underline underline-offset-2">
+                  <div className="flex flex-col gap-2 rounded-2xl border border-slate-200 p-3">
+                    <p className="text-center text-sm font-medium text-slate-800">Order now with just this photo</p>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button type="button" onClick={() => void orderWithPhoto('cart')} disabled={!product || sending !== null} className={noneLeft ? primary : secondary}>
+                        {sending === 'cart' ? 'Adding…' : 'Add to cart'}
+                      </button>
+                      <button type="button" onClick={() => void orderWithPhoto('buy')} disabled={!product || sending !== null} className={secondary}>
+                        {sending === 'buy' ? 'One moment…' : 'Buy now'}
+                      </button>
+                    </div>
+                    <p className="text-center text-xs text-slate-500">Our team will make your design from this photo after you order.{noneLeft ? '' : ' This doesn\'t use one of your designs.'}</p>
+                  </div>
+                  <button type="button" onClick={unpick} disabled={sending !== null} className="self-center text-sm text-slate-500 underline underline-offset-2">
                     Choose another photo
                   </button>
                 </>

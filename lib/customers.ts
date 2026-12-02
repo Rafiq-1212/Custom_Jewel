@@ -185,6 +185,11 @@ export async function markPhotoOnly(job: string, folder: string): Promise<void> 
   await db()`update generations set status = 'photo_only', folder = ${folder}, finished_at = now() where id = ${job}`;
 }
 
+/** The customer's answer to "may we use your photo in our marketing?", kept with the design. */
+export async function recordPhotoConsent(job: string, yes: boolean): Promise<void> {
+  await db()`update generations set photo_marketing = ${yes} where id = ${job}`;
+}
+
 /** Photo-only orders a phone has sent today: a cap, as they cost nothing to send. */
 export async function photoOrdersToday(phone: string): Promise<number> {
   const [row] = await db()`select count(*)::int as n from generations where phone = ${phone} and status = 'photo_only' and created_at > now() - interval '1 day'`;

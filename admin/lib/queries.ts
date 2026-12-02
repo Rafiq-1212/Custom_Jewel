@@ -151,6 +151,8 @@ export interface Generation {
   disliked: number;
   /** Paid orders on the shop made from it. */
   ordered: number;
+  /** The customer let us use the photo and pendant in marketing; null when they were not asked. */
+  photoMarketing: boolean | null;
 }
 
 /**
@@ -188,6 +190,7 @@ function toGeneration(r: Record<string, unknown>): Generation {
     liked: Number(r.liked ?? 0),
     disliked: Number(r.disliked ?? 0),
     ordered: Number(r.ordered ?? 0),
+    photoMarketing: (r.photo_marketing as boolean | null) ?? null,
   };
 }
 

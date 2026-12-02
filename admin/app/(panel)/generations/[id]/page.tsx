@@ -9,7 +9,7 @@ import { PERSON_LABELS, STAGE_LABELS } from '@/lib/feedback-labels';
 import { feedbackOnDesign, generation, redrawsOf } from '@/lib/queries';
 import { ordersOf } from '@/lib/shop-queries';
 import { RemakeButton } from './remake';
-import { Card, Empty, PageTitle, Stat, Status, td, th } from '@/lib/ui';
+import { Card, Empty, MarketingUse, PageTitle, Stat, Status, td, th } from '@/lib/ui';
 
 interface Saved {
   path: string;
@@ -74,6 +74,7 @@ export default async function GenerationPage({ params, searchParams }: { params:
             <Status status={g.status} />
           </div>
           {g.error && <div className="mt-2 break-words text-xs text-rose-600">{g.error}</div>}
+          <MarketingUse allowed={g.photoMarketing} />
         </div>
         <Stat label="Made by" value={g.madeBy ?? 'Before team logins'} note={g.phone && g.madeById ? `for ${g.phone}` : undefined} />
         {canSeeCosts(me) ? (

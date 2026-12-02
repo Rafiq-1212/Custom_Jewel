@@ -60,6 +60,16 @@ const STATUS_LABELS: Record<string, string> = {
   photo_only: 'Photo only: no preview, make the design',
 };
 
+/** Whether a customer let us use their photo and pendant in marketing; nothing when they were not asked. */
+export function MarketingUse({ allowed }: { allowed: boolean | null }) {
+  if (allowed === null) return null;
+  return allowed ? (
+    <div className="mt-1 text-xs font-medium text-emerald-700">OK for marketing</div>
+  ) : (
+    <div className="mt-1 text-xs font-medium text-rose-700">Not for marketing</div>
+  );
+}
+
 export function Status({ status }: { status: string }) {
   const label = STATUS_LABELS[status] ?? status;
   return <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_STYLES[status] ?? 'bg-slate-100 text-slate-700'}`}>{label}</span>;

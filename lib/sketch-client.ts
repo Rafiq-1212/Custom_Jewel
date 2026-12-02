@@ -96,6 +96,8 @@ export interface SketchRequest {
   onSubmitted?: (ink: SubmittedInk) => void;
   /** A drawing already asked for: waited for and collected, not started again. */
   resume?: SubmittedInk;
+  /** A shop customer's answer to "may we use your photo in our marketing?" */
+  photoConsent?: boolean;
 }
 
 /** A finished drawing: the artwork as a data URL, and the design it is (its job), which feedback is given against. */
@@ -134,6 +136,7 @@ async function sketchOnce(request: SketchRequest, attempt: number, previousJob: 
     if (previousJob) data.set('previousJob', previousJob);
     if (request.file) data.set('file', request.file);
     data.set('category', request.category);
+    if (request.photoConsent !== undefined) data.set('photoConsent', request.photoConsent ? '1' : '0');
     for (const [key, value] of Object.entries(extra)) data.set(key, value);
     return data;
   };

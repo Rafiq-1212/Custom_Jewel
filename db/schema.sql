@@ -136,3 +136,8 @@ create table if not exists settings (
 );
 insert into settings (key, value) values ('support_phone', '') on conflict (key) do nothing;
 insert into settings (key, value) values ('tries_limit', '3') on conflict (key) do nothing;
+
+-- Whether the shop customer let us use this design's photo and pendant in
+-- marketing (the box under their photo, ticked unless they untick it);
+-- null where they were not asked: the team's own designs and older ones.
+alter table generations add column if not exists photo_marketing boolean;

@@ -6,7 +6,7 @@ import { rupees, when } from '@/lib/format';
 import { generations, makers } from '@/lib/queries';
 import { customers } from '@/lib/shop-queries';
 import { RemakeButton } from './[id]/remake';
-import { Card, Empty, PageTitle, Stat, Status, td, th } from '@/lib/ui';
+import { Card, Empty, MarketingUse, PageTitle, Stat, Status, td, th } from '@/lib/ui';
 
 const ABANDONED = new Set(['abandoned', 'left_before_photo']);
 
@@ -146,6 +146,7 @@ export default async function DesignsPage({ searchParams }: { searchParams: Prom
                         <Status status={g.status} />
                         {g.parentId && <div className="mt-1 text-xs text-slate-500">Redraw</div>}
                         {g.ordered > 0 && <div className="mt-1 text-xs font-medium text-emerald-700">Ordered{g.ordered > 1 ? ` × ${g.ordered}` : ''}</div>}
+                        <MarketingUse allowed={g.photoMarketing} />
                       </td>
                       <td className={`${td} whitespace-nowrap`}>
                         {g.liked + g.disliked === 0 ? (

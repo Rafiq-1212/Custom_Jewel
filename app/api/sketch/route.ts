@@ -38,7 +38,7 @@ import { collectWhenLeft, uploadOf } from '@/lib/sketch-finish';
 import { get } from '@vercel/blob';
 import { trackEvent, trackSketchDone, trackSketchFailed, trackSketchFolder, trackSketchStarted, type Who } from '@/lib/tracking';
 import { validateImageBytes } from '@/lib/validation';
-import { markRedoPending, ownsJob, refundTry, takeTry, takeRedo } from '@/lib/customers';
+import { markRedoPending, ownsJob, recordPhotoConsent, refundTry, takeTry, takeRedo } from '@/lib/customers';
 import { callerOf } from '@/lib/signed-in';
 
 // The Gemini SDK and Buffer/base64 handling need the Node runtime, not Edge.
@@ -207,6 +207,10 @@ export async function POST(request: globalThis.Request): Promise<Response> {
           throw error;
         }
         await trackSketchStarted(started.job, category, costSoFar(), who, undefined, await upload);
+        const consent = formData.get('photoConsent');
+        if (caller.kind === 'customer' && (consent === '1' || consent === '0')) {
+          await recordPhotoConsent(started.job, consent === '1').catch((error) => console.error('[sketch] could not record photo consent:', error instanceof Error ? error.message : error));
+        }
         // Kept so the drawing can be redone from feedback without a second photo edit;
         // then the drawing is waited for here too, and collected if its page has gone (lib/sketch-finish.ts).
         after(async () => {

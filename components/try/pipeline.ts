@@ -42,6 +42,8 @@ export interface Pending {
   /** False when the product photo could not be made: the drawing is shown instead. */
   photo?: boolean;
   error?: string;
+  /** Whether the customer lets us use the photo and pendant in marketing. */
+  photoConsent?: boolean;
 }
 
 export interface Finished {
@@ -76,6 +78,7 @@ export async function runDesign(start: Pending, file: File | null, hooks: Hooks)
       onStage: hooks.onStage,
       cancelled: hooks.cancelled,
       resume: pending.ink,
+      photoConsent: pending.photoConsent,
       onSubmitted: (ink) => save({ ink }),
     });
     if (!drawn || hooks.cancelled()) return null;
