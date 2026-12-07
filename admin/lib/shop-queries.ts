@@ -6,7 +6,7 @@
  */
 
 import { db } from './db';
-import { since, type Range } from './queries';
+import { since, until, type Range } from './queries';
 
 export interface Customer {
   phone: string;
@@ -93,12 +93,13 @@ function toOrder(r: Record<string, unknown>): Order {
 
 export async function revenue(range: Range): Promise<{ orders: Order[]; total: number; count: number; fromGenerations: number }> {
   const from = since(range);
-  const rows = await db()`select * from orders where created_at >= ${from} order by created_at desc limit 200`;
+  const to = until(range);
+  const rows = await db()`select * from orders where created_at >= ${from} and created_at < ${to} order by created_at desc limit 200`;
   const [sum] = await db()`
     select coalesce(sum(paid), 0)::float as total, count(*)::int as count, count(*) filter (where designed)::int as from_generations
     from (
       select coalesce(max(order_total), sum(amount)) as paid, bool_or(generation_id is not null) as designed
-      from orders where created_at >= ${from} group by split_part(id, ':', 1)
+      from orders where created_at >= ${from} and created_at < ${to} group by split_part(id, ':', 1)
     ) o`;
   return {
     orders: rows.map(toOrder),
@@ -130,13 +131,14 @@ export interface ShopTotals {
 /** For the dashboard: shop customers who signed in, their designs, the sign-in texts and their cost, and orders. */
 export async function shopTotals(range: Range): Promise<ShopTotals> {
   const from = since(range);
+  const to = until(range);
   const [row] = await db()`
     select
-      (select count(*) from customers where created_at >= ${from})::int as customers,
-      (select count(*) from generations where phone is not null and created_at >= ${from})::int as customer_designs,
-      (select count(*) from events where kind = 'otp_sent' and created_at >= ${from})::int as codes,
-      (select coalesce(sum(cost_usd), 0) from events where kind = 'otp_sent' and created_at >= ${from})::float as code_spend,
-      (select count(*) from orders where generation_id is not null and created_at >= ${from})::int as orders`;
+      (select count(*) from customers where created_at >= ${from} and created_at < ${to})::int as customers,
+      (select count(*) from generations where phone is not null and created_at >= ${from} and created_at < ${to})::int as customer_designs,
+      (select count(*) from events where kind = 'otp_sent' and created_at >= ${from} and created_at < ${to})::int as codes,
+      (select coalesce(sum(cost_usd), 0) from events where kind = 'otp_sent' and created_at >= ${from} and created_at < ${to})::float as code_spend,
+      (select count(*) from orders where generation_id is not null and created_at >= ${from} and created_at < ${to})::int as orders`;
   return { customers: row.customers, customerDesigns: row.customer_designs, codes: row.codes, codeSpendUsd: row.code_spend, orders: row.orders };
 }
 

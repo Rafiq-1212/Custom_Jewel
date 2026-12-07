@@ -8,9 +8,9 @@ import { shopTotals } from '@/lib/shop-queries';
 import { Card, Empty, PageTitle, RangePicker, Stat, Status, td, th } from '@/lib/ui';
 
 /** The dashboard: what has been made, by whom, what it cost, and what was left unfinished. */
-export default async function DashboardPage({ searchParams }: { searchParams: Promise<{ range?: string }> }) {
+export default async function DashboardPage({ searchParams }: { searchParams: Promise<{ range?: string; from?: string; to?: string }> }) {
   const me = await requireScreen('overview');
-  const range = toRange((await searchParams).range);
+  const range = toRange(await searchParams);
   const [t, days, steps, failures, members, latest, fb, shop] = await Promise.all([
     totals(range),
     byDay(),

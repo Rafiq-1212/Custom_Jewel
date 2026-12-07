@@ -8,15 +8,40 @@
 
 import { db } from './db';
 
-export type Range = '7' | '30' | 'all';
+/** A preset period, or two days picked on the date selector (India time, both days included). */
+export interface Range {
+  preset: '7' | '30' | 'all' | null;
+  /** The days picked, as YYYY-MM-DD, for a custom period. */
+  fromDay?: string;
+  toDay?: string;
+}
 
-export function toRange(value: string | string[] | undefined): Range {
-  return value === '7' || value === 'all' ? value : '30';
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+export function toRange(params: { range?: string | string[]; from?: string | string[]; to?: string | string[] }): Range {
+  const from = typeof params.from === 'string' && DAY.test(params.from) ? params.from : undefined;
+  const to = typeof params.to === 'string' && DAY.test(params.to) ? params.to : undefined;
+  if (from || to) {
+    // Picked the wrong way round: swapped, not refused.
+    const [a, b] = from && to && from > to ? [to, from] : [from, to];
+    return { preset: null, fromDay: a, toDay: b };
+  }
+  const value = params.range;
+  return { preset: value === '7' || value === 'all' ? value : '30' };
 }
 
 /** The start of a range, as something Postgres can compare a timestamp with. */
 export function since(range: Range): string {
-  return range === 'all' ? '1970-01-01' : new Date(Date.now() - Number(range) * 86_400_000).toISOString();
+  if (range.preset === null) return range.fromDay ? `${range.fromDay}T00:00:00+05:30` : '1970-01-01';
+  return range.preset === 'all' ? '1970-01-01' : new Date(Date.now() - Number(range.preset) * 86_400_000).toISOString();
+}
+
+/** The end of a range (not included): the day after the last day picked, or never. */
+export function until(range: Range): string {
+  if (range.preset !== null || !range.toDay) return '9999-12-31';
+  const next = new Date(`${range.toDay}T00:00:00Z`);
+  next.setUTCDate(next.getUTCDate() + 1);
+  return `${next.toISOString().slice(0, 10)}T00:00:00+05:30`;
 }
 
 export interface Totals {
@@ -37,21 +62,22 @@ export interface Totals {
 
 export async function totals(range: Range): Promise<Totals> {
   const from = since(range);
+  const to = until(range);
   const [row] = await db()`
     select
-      (select count(*) from generations where created_at >= ${from})::int as tried,
-      (select count(*) from generations where created_at >= ${from} and status = 'done')::int as done,
-      (select count(*) from generations where created_at >= ${from} and status = 'failed')::int as failed,
-      (select count(*) from generations where created_at >= ${from} and status = 'running' and created_at >= now() - interval '30 minutes')::int as running,
-      (select count(*) from generations where created_at >= ${from} and status = 'running' and created_at < now() - interval '30 minutes')::int as abandoned,
-      (select count(*) from generations g where g.created_at >= ${from} and g.status = 'done' and g.phone is not null
+      (select count(*) from generations where created_at >= ${from} and created_at < ${to})::int as tried,
+      (select count(*) from generations where created_at >= ${from} and created_at < ${to} and status = 'done')::int as done,
+      (select count(*) from generations where created_at >= ${from} and created_at < ${to} and status = 'failed')::int as failed,
+      (select count(*) from generations where created_at >= ${from} and created_at < ${to} and status = 'running' and created_at >= now() - interval '30 minutes')::int as running,
+      (select count(*) from generations where created_at >= ${from} and created_at < ${to} and status = 'running' and created_at < now() - interval '30 minutes')::int as abandoned,
+      (select count(*) from generations g where g.created_at >= ${from} and g.created_at < ${to} and g.status = 'done' and g.phone is not null
          and coalesce(g.finished_at, g.created_at) < now() - interval '30 minutes'
          and not exists (select 1 from events e where e.kind = 'product_photo' and g.folder is not null and right(e.folder, 10) = right(g.folder, 10)))::int as left_before_photo,
-      (select count(*) from events where created_at >= ${from} and kind = 'sketch_failed' and generation_id is null)::int as failed_before_start,
-      (select count(*) from events where created_at >= ${from} and kind = 'sketch_redo')::int as redone,
-      (select count(*) from events where created_at >= ${from} and kind = 'product_photo')::int as photos,
-      (select count(*) from events where created_at >= ${from} and kind = 'production_files')::int as files,
-      (select coalesce(sum(cost_usd), 0) from events where created_at >= ${from})::float as spend_usd`;
+      (select count(*) from events where created_at >= ${from} and created_at < ${to} and kind = 'sketch_failed' and generation_id is null)::int as failed_before_start,
+      (select count(*) from events where created_at >= ${from} and created_at < ${to} and kind = 'sketch_redo')::int as redone,
+      (select count(*) from events where created_at >= ${from} and created_at < ${to} and kind = 'product_photo')::int as photos,
+      (select count(*) from events where created_at >= ${from} and created_at < ${to} and kind = 'production_files')::int as files,
+      (select coalesce(sum(cost_usd), 0) from events where created_at >= ${from} and created_at < ${to})::float as spend_usd`;
   return {
     tried: row.tried,
     done: row.done,
@@ -104,7 +130,7 @@ export interface SpendLine {
 export async function spendByStep(range: Range): Promise<SpendLine[]> {
   const rows = await db()`
     select kind, count(*)::int as count, coalesce(sum(cost_usd), 0)::float as spend_usd
-    from events where created_at >= ${since(range)}
+    from events where created_at >= ${since(range)} and created_at < ${until(range)}
     group by kind order by spend_usd desc`;
   return rows.map((r) => ({ kind: r.kind, count: r.count, spendUsd: r.spend_usd }));
 }
@@ -290,7 +316,7 @@ export async function activityByMember(range: Range): Promise<MemberActivity[]> 
            coalesce(sum(e.cost_usd), 0)::float as spend_usd,
            max(e.created_at) as last_at
     from events e left join "user" u on u.id = e.user_id
-    where e.created_at >= ${since(range)}
+    where e.created_at >= ${since(range)} and e.created_at < ${until(range)}
     group by e.user_id, u.name, u.role, e.phone is not null
     order by spend_usd desc`;
   return rows.map((r) => ({
@@ -463,17 +489,18 @@ export interface FeedbackTotals {
  */
 export async function feedbackTotals(range: Range): Promise<FeedbackTotals> {
   const from = since(range);
+  const to = until(range);
   const [row] = await db()`
     select
       (select count(distinct f.generation_id) from feedback f join generations g on g.id = f.generation_id
-        where f.stage = 'sketch' and g.parent_id is null and f.created_at >= ${from})::int as rated,
+        where f.stage = 'sketch' and g.parent_id is null and f.created_at >= ${from} and f.created_at < ${to})::int as rated,
       (select count(distinct f.generation_id) from feedback f join generations g on g.id = f.generation_id
-        where f.stage = 'sketch' and g.parent_id is null and f.created_at >= ${from}
+        where f.stage = 'sketch' and g.parent_id is null and f.created_at >= ${from} and f.created_at < ${to}
           and not exists (select 1 from feedback b where b.generation_id = f.generation_id and b.stage = 'sketch' and b.rating = 'bad'))::int as good,
       (select count(*) from feedback where status = 'open' and rating = 'bad')::int as open,
-      (select count(*) from generations where parent_id is not null and created_at >= ${from})::int as redraws,
+      (select count(*) from generations where parent_id is not null and created_at >= ${from} and created_at < ${to})::int as redraws,
       (select count(distinct g.id) from generations g join feedback f on f.generation_id = g.id and f.stage = 'sketch' and f.rating = 'good'
-        where g.parent_id is not null and g.created_at >= ${from})::int as redraws_liked`;
+        where g.parent_id is not null and g.created_at >= ${from} and g.created_at < ${to})::int as redraws_liked`;
   return { rated: row.rated, good: row.good, open: row.open, redraws: row.redraws, redrawsLiked: row.redraws_liked };
 }
 

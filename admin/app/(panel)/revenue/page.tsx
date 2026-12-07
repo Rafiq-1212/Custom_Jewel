@@ -5,9 +5,9 @@ import { toRange, totals } from '@/lib/queries';
 import { revenue } from '@/lib/shop-queries';
 import { Card, Empty, PageTitle, RangePicker, Stat, td, th } from '@/lib/ui';
 
-export default async function RevenuePage({ searchParams }: { searchParams: Promise<{ range?: string }> }) {
+export default async function RevenuePage({ searchParams }: { searchParams: Promise<{ range?: string; from?: string; to?: string }> }) {
   await requireScreen('revenue');
-  const range = toRange((await searchParams).range);
+  const range = toRange(await searchParams);
   const [sales, t] = await Promise.all([revenue(range), totals(range)]);
 
   return (

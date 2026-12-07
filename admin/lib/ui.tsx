@@ -1,6 +1,7 @@
 /** The few pieces every screen of the panel is built from. */
 
 import Link from 'next/link';
+import { BASE_PATH } from './base-path';
 import type { Range } from './queries';
 
 export function PageTitle({ title, hint, children }: { title: string; hint?: string; children?: React.ReactNode }) {
@@ -75,25 +76,41 @@ export function Status({ status }: { status: string }) {
   return <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_STYLES[status] ?? 'bg-slate-100 text-slate-700'}`}>{label}</span>;
 }
 
-const RANGES: { value: Range; label: string }[] = [
+const RANGES: { value: NonNullable<Range['preset']>; label: string }[] = [
   { value: '7', label: '7 days' },
   { value: '30', label: '30 days' },
   { value: 'all', label: 'All time' },
 ];
 
-/** Links that switch the page between the last week, the last month and everything. */
+const day = 'rounded-md border border-slate-200 bg-white px-2 py-1 text-sm text-slate-700';
+
+/**
+ * Links that switch the page between the last week, the last month and
+ * everything, and a date selector for any days in between (both included).
+ */
 export function RangePicker({ path, range }: { path: string; range: Range }) {
   return (
-    <div className="flex rounded-lg border border-slate-200 bg-white p-0.5 text-sm">
-      {RANGES.map((r) => (
-        <Link
-          key={r.value}
-          href={`${path}?range=${r.value}`}
-          className={`rounded-md px-3 py-1 ${r.value === range ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'}`}
-        >
-          {r.label}
-        </Link>
-      ))}
+    <div className="flex flex-wrap items-center gap-2">
+      <div className="flex rounded-lg border border-slate-200 bg-white p-0.5 text-sm">
+        {RANGES.map((r) => (
+          <Link
+            key={r.value}
+            href={`${path}?range=${r.value}`}
+            className={`rounded-md px-3 py-1 ${r.value === range.preset ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'}`}
+          >
+            {r.label}
+          </Link>
+        ))}
+      </div>
+      {/* A plain form, so its address needs the panel's base path (lib/base-path.ts). */}
+      <form action={path === '/' ? BASE_PATH : `${BASE_PATH}${path}`} className={`flex items-center gap-1.5 rounded-lg border p-0.5 pl-2 text-sm ${range.preset === null ? 'border-slate-900' : 'border-slate-200'} bg-white`}>
+        <input type="date" name="from" defaultValue={range.fromDay} aria-label="From" className={day} />
+        <span className="text-slate-400">to</span>
+        <input type="date" name="to" defaultValue={range.toDay} aria-label="To" className={day} />
+        <button type="submit" className="rounded-md bg-slate-900 px-3 py-1 text-white hover:bg-slate-800">
+          Show
+        </button>
+      </form>
     </div>
   );
 }
