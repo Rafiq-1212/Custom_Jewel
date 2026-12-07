@@ -3,7 +3,7 @@
 /**
  * The shop customer's page, in the "Upload your photo" window on a product
  * page of shoptruetribute.com: sign in with a mobile number once, choose gold
- * or silver, upload a photo and box the part to draw, watch it being made, and see their pendant as a
+ * or silver, upload a photo and box the part to draw, then order straight away (the first choice) or watch a preview being made, and see their pendant as a
  * product photo — only ever the product photo, never the drawing behind it
  * (the shop's wish, 31 Oct). Add to Cart and Buy Now hand it to the shop page, which
  * attaches it to the product form and presses the shop's own button, so the
@@ -396,7 +396,7 @@ export function TryApp() {
           {working && stage && (
             <>
               <Progress key={stage} stage={stage} />
-              <p className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900">You can close this and keep browsing. We&apos;ll show a notice at the bottom of the page when your pendant is ready.</p>
+              <p className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900">You can close this. We&apos;ll let you know when it&apos;s ready.</p>
             </>
           )}
 
@@ -422,9 +422,7 @@ export function TryApp() {
               )}
               {(result.photo || (result.hasPhoto !== false && missing !== `${result.job}:${result.metal ?? metal}`)) && (
                 <div className="flex flex-col items-center gap-2.5 rounded-xl bg-amber-50 px-4 py-3 text-center text-sm text-amber-900">
-                  <p>
-                    <span className="font-medium">This is a preview. Your final pendant may vary slightly.</span> For a better understanding of how yours will look, talk to our team on WhatsApp{me?.supportPhone ? `: ${me.supportPhone}` : '.'}
-                  </p>
+                  <p className="font-medium">A preview. Your final pendant may vary slightly.</p>
                   {me?.supportPhone && (
                     <a
                       href={whatsApp(me.supportPhone, `Hi True Tribute, I'd like to know more about my pendant${result.ref ? ` (design ${result.ref})` : ''}.`)}
@@ -480,7 +478,7 @@ export function TryApp() {
               ) : (
                 <p>Please contact us and we&apos;ll add more for you.</p>
               )}
-              <p>You can still order with just your photo below, and our team will make the design for you, or use a design you&apos;ve already made.</p>
+              <p>You can still order with just your photo.</p>
             </section>
           )}
 
@@ -509,33 +507,28 @@ export function TryApp() {
                   <div className="mx-auto w-full max-w-sm">
                     <PhotoCropper src={chosen.url} crop={crop} onChange={setCrop} />
                   </div>
-                  <label className="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3 text-sm text-slate-700">
-                    <input type="checkbox" checked={photoConsent} onChange={(e) => setPhotoConsent(e.target.checked)} className="mt-0.5 h-4 w-4 shrink-0 accent-slate-900" />
-                    <span>
-                      We&apos;d love to feature your pendant. You&apos;re happy for True Tribute to use this photo and your pendant design in our marketing, such as our website and social media.
-                      <span className="mt-1 block text-xs text-slate-500">Rather we didn&apos;t? Just untick this box. It won&apos;t change your design or your order in any way.</span>
-                    </span>
+                  <label className="flex items-center gap-2.5 text-sm text-slate-600">
+                    <input type="checkbox" checked={photoConsent} onChange={(e) => setPhotoConsent(e.target.checked)} className="h-4 w-4 shrink-0 accent-slate-900" />
+                    True Tribute may feature my pendant online.
                   </label>
+                  {/* Ordering comes first: customers press the top button (the shop's wish, 5 Dec). */}
+                  <div className="grid grid-cols-2 gap-2">
+                    <button type="button" onClick={() => void orderWithPhoto('cart')} disabled={!product || sending !== null} className={primary}>
+                      {sending === 'cart' ? 'Adding…' : 'Add to cart'}
+                    </button>
+                    <button type="button" onClick={() => void orderWithPhoto('buy')} disabled={!product || sending !== null} className={secondary}>
+                      {sending === 'buy' ? 'One moment…' : 'Buy now'}
+                    </button>
+                  </div>
+                  <p className="-mt-1 text-center text-xs text-slate-500">Our team makes your design after you order.</p>
                   {!noneLeft && (
                     <>
-                      <button type="button" onClick={() => void create()} disabled={!product || sending !== null} className={primary}>
-                        Create my design
+                      <p className="text-center text-xs font-medium uppercase tracking-wide text-slate-400">or</p>
+                      <button type="button" onClick={() => void create()} disabled={!product || sending !== null} className={secondary}>
+                        See a preview first
                       </button>
-                      <p className="text-center text-xs font-medium uppercase tracking-wide text-slate-400">or skip the preview</p>
                     </>
                   )}
-                  <div className="flex flex-col gap-2 rounded-2xl border border-slate-200 p-3">
-                    <p className="text-center text-sm font-medium text-slate-800">Order now with just this photo</p>
-                    <div className="grid grid-cols-2 gap-2">
-                      <button type="button" onClick={() => void orderWithPhoto('cart')} disabled={!product || sending !== null} className={noneLeft ? primary : secondary}>
-                        {sending === 'cart' ? 'Adding…' : 'Add to cart'}
-                      </button>
-                      <button type="button" onClick={() => void orderWithPhoto('buy')} disabled={!product || sending !== null} className={secondary}>
-                        {sending === 'buy' ? 'One moment…' : 'Buy now'}
-                      </button>
-                    </div>
-                    <p className="text-center text-xs text-slate-500">Our team will make your design from this photo after you order.{noneLeft ? '' : ' This doesn\'t use one of your designs.'}</p>
-                  </div>
                   <button type="button" onClick={unpick} disabled={sending !== null} className="self-center text-sm text-slate-500 underline underline-offset-2">
                     Choose another photo
                   </button>

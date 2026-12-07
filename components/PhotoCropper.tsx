@@ -142,8 +142,7 @@ export function PhotoCropper({
       </div>
 
       <p className="text-xs text-slate-400">
-        Drag the box around the people you want in the sketch. Leave out stretched-out arms, other people and busy
-        backgrounds. Only what&apos;s inside the box gets drawn.
+        Box just the people you want, without others or busy backgrounds.
       </p>
     </div>
   );

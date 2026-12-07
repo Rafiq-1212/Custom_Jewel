@@ -22,7 +22,8 @@ async function call(path: string, body: unknown): Promise<Record<string, unknown
 export function SignIn({ source, onSignedIn }: { source: string | null; onSignedIn: (session: Session) => void }) {
   const [phone, setPhone] = React.useState('');
   const [code, setCode] = React.useState('');
-  const [consent, setConsent] = React.useState(false);
+  /** Offers by SMS and WhatsApp: ticked unless the customer unticks it (the shop's wish, 5 Dec). */
+  const [consent, setConsent] = React.useState(true);
   const [sent, setSent] = React.useState(false);
   const [wait, setWait] = React.useState(0);
   const [busy, setBusy] = React.useState(false);
