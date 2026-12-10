@@ -1,5 +1,3 @@
-'use client';
-
 /**
  * Traces the Silhouette Cut boundary out of the existing `masterSketch`.
  * Never a second AI call, and never the raw photo. Runs once per generated
@@ -261,10 +259,7 @@ export async function extractSilhouetteContour(sketchDataUrl: string, { sealEdge
   if (!naturalWidth || !naturalHeight) {
     throw new Error('We couldn\'t read this sketch.');
   }
-
-  const downscale = Math.min(1, MAX_ANALYSIS_DIM / Math.max(naturalWidth, naturalHeight));
-  const analysisWidth = Math.max(1, Math.round(naturalWidth * downscale));
-  const analysisHeight = Math.max(1, Math.round(naturalHeight * downscale));
+  const { width: analysisWidth, height: analysisHeight } = analysisSize(naturalWidth, naturalHeight);
 
   const canvas = document.createElement('canvas');
   canvas.width = analysisWidth;
@@ -273,7 +268,28 @@ export async function extractSilhouetteContour(sketchDataUrl: string, { sealEdge
   if (!ctx) throw new Error('Canvas is not available in this browser.');
   ctx.drawImage(image, 0, 0, analysisWidth, analysisHeight);
   const { data } = ctx.getImageData(0, 0, analysisWidth, analysisHeight);
+  return contourFromPixels(data, analysisWidth, analysisHeight, naturalWidth, naturalHeight, { sealEdges });
+}
 
+/** The size the sketch is scaled to before it is traced: at most 900 px on its longer side. */
+export function analysisSize(naturalWidth: number, naturalHeight: number): { width: number; height: number } {
+  const downscale = Math.min(1, MAX_ANALYSIS_DIM / Math.max(naturalWidth, naturalHeight));
+  return { width: Math.max(1, Math.round(naturalWidth * downscale)), height: Math.max(1, Math.round(naturalHeight * downscale)) };
+}
+
+/**
+ * The same cut line from the sketch's RGBA pixels at `analysisSize`, so the
+ * server can trace it too (lib/production-files.ts, for a shop order) with
+ * the very same steps the browser runs.
+ */
+export function contourFromPixels(
+  data: Uint8Array | Uint8ClampedArray,
+  analysisWidth: number,
+  analysisHeight: number,
+  naturalWidth: number,
+  naturalHeight: number,
+  { sealEdges = true } = {},
+): SilhouetteContour {
   let mask: Uint8Array = new Uint8Array(analysisWidth * analysisHeight);
   for (let i = 0, p = 0; i < data.length; i += 4, p++) {
     mask[p] = data[i + 3] >= ALPHA_THRESHOLD ? 1 : 0;

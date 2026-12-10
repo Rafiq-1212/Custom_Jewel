@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * Manufacturing files: a DXF for the laser software, an SVG, and the
+ * Manufacturing files: a DXF for the laser software, a Rhino 3DM, an SVG, and the
  * engraving artwork alone as a PNG. Built
  * from the bare artwork (traced via potrace) and the cut outline — the cut
  * layout as vectors, less the fine shading on faces and with the hatching
@@ -27,6 +27,8 @@ import { PENDANT_SHAPES, type PendantTransform, type ShapeId } from '@/lib/penda
 interface VectorAssets {
   svg: string;
   dxf: string;
+  /** The Rhino 5 .3dm of the same curves, base64. */
+  threeDmBase64: string;
   /** The engraving artwork alone, transparent, as a `data:` URL. */
   pngDataUrl: string;
   widthMm: number;
@@ -113,7 +115,7 @@ export function ExportPanel({
       <p className="text-xs text-slate-500">
         Files for making the pendant, measured in millimetres. The red line is where the metal gets cut and the black
         is what gets engraved. The fine shading on faces is left out of these files, and the shading on clothes is
-        opened up, so neither engraves as a dark patch. Use the DXF for the laser software and the SVG for anything else; the PNG is the engraving on its own, as a picture.
+        opened up, so neither engraves as a dark patch. Use the DXF for the laser software, the 3DM for Rhino and the SVG for anything else; the PNG is the engraving on its own, as a picture.
       </p>
       {error && (
         <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700">
@@ -133,6 +135,9 @@ export function ExportPanel({
         <div className="flex flex-wrap items-center gap-3">
           <button type="button" onClick={() => downloadFile(`${baseName}.dxf`, assets.dxf, 'application/dxf')} className={fileButton}>
             Download DXF (laser cutter)
+          </button>
+          <button type="button" onClick={async () => downloadFile(`${baseName}.3dm`, await dataUrlToBlob(`data:application/octet-stream;base64,${assets.threeDmBase64}`))} className={fileButton}>
+            Download 3DM (Rhino)
           </button>
           <button type="button" onClick={() => downloadFile(`${baseName}.svg`, assets.svg, 'image/svg+xml')} className={fileButton}>
             Download SVG

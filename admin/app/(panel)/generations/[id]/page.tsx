@@ -4,10 +4,11 @@ import { notFound } from 'next/navigation';
 import { list } from '@vercel/blob';
 import { canSeeCosts, viewerOf } from '@/lib/access';
 import { requireScreen } from '@/lib/auth';
-import { amount, rupees, stepName, when } from '@/lib/format';
+import { amount, designRef, rupees, stepName, when } from '@/lib/format';
 import { PERSON_LABELS, STAGE_LABELS } from '@/lib/feedback-labels';
 import { feedbackOnDesign, generation, redrawsOf } from '@/lib/queries';
 import { ordersOf } from '@/lib/shop-queries';
+import { MakeFilesButton } from './make-files';
 import { RemakeButton } from './remake';
 import { Card, Empty, MarketingUse, PageTitle, Stat, Status, td, th } from '@/lib/ui';
 
@@ -39,7 +40,8 @@ function caption(name: string): string {
   if (name.includes('sketch')) return 'Sketch';
   if (name.includes('product-gold')) return 'Product photo, gold';
   if (name.includes('product-silver')) return 'Product photo, silver';
-  if (name.includes('production-files')) return 'Production files (DXF, SVG, PNG)';
+  if (name.includes('production-files')) return 'Production files (DXF, 3DM, SVG, PNG)';
+  if (name.endsWith('.3dm')) return 'Rhino 3DM';
   return name;
 }
 
@@ -56,6 +58,12 @@ export default async function GenerationPage({ params, searchParams }: { params:
   const [files, feedback, redraws, orders] = await Promise.all([savedFiles(folders), feedbackOnDesign(g.id), redrawsOf(g.id), ordersOf(g.id)]);
   const pictures = files.filter((f) => isPicture(f.name));
   const downloads = files.filter((f) => !isPicture(f.name));
+  const ref = designRef(g.folder);
+  // The newest set: the zip and the Rhino file on its own (lib/production-files.ts in the tool).
+  const productionZip = downloads.find((f) => f.name === 'production-files.zip') ?? null;
+  const rhino = downloads.find((f) => f.name.endsWith('.3dm')) ?? null;
+  const madeFiles = steps.filter((s) => s.kind === 'production_files').at(-1) ?? null;
+  const canMakeFiles = Boolean(g.folder) && g.status !== 'photo_only' && Boolean(g.sketchFile);
 
   return (
     <>
@@ -65,7 +73,7 @@ export default async function GenerationPage({ params, searchParams }: { params:
       >
         <span aria-hidden>←</span> {list.phone ? `Back to customer ${list.phone}` : 'Back to designs'}
       </Link>
-      <PageTitle title={`${g.category[0].toUpperCase()}${g.category.slice(1)} pendant`} hint={`Started ${when(g.createdAt)}`} />
+      <PageTitle title={`${g.category[0].toUpperCase()}${g.category.slice(1)} pendant${ref ? ` · ${ref}` : ''}`} hint={`${ref ? `Design ID ${ref} · ` : ''}Started ${when(g.createdAt)}`} />
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <div className="rounded-xl border border-slate-200 bg-white p-4">
@@ -111,6 +119,44 @@ export default async function GenerationPage({ params, searchParams }: { params:
                 </li>
               ))}
             </ul>
+          </Card>
+        </div>
+      )}
+
+      {(orders.length > 0 || productionZip || canMakeFiles) && (
+        <div className="mt-6">
+          <Card title="Production files">
+            <div className="space-y-3 p-4 text-sm">
+              {productionZip ? (
+                <>
+                  <p className="text-slate-600">
+                    The DXF for the laser, the 3DM for Rhino (Rhino 5 or later), the SVG and the engraving as a picture, all in millimetres.
+                    {madeFiles ? ` Made ${when(madeFiles.createdAt)}${madeFiles.by ? ` by ${madeFiles.by}` : ''}.` : ''}
+                  </p>
+                  <div className="flex flex-wrap gap-3">
+                    <a href={`${BASE_PATH}/api/file?path=${encodeURIComponent(productionZip.path)}`} className="rounded-lg bg-slate-900 px-4 py-2 font-medium text-white hover:bg-slate-800">
+                      Download all (zip, {size(productionZip.size)})
+                    </a>
+                    {rhino && (
+                      <a href={`${BASE_PATH}/api/file?path=${encodeURIComponent(rhino.path)}`} className="rounded-lg border border-slate-300 bg-white px-4 py-2 font-medium text-slate-700 hover:bg-slate-50">
+                        Download 3DM ({size(rhino.size)})
+                      </a>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <p className="text-slate-600">
+                  {orders.length > 0
+                    ? 'Not made yet. They are made on their own when the order comes in, within a minute or two; if they have not appeared, make them here.'
+                    : 'Not made yet. They are made on their own when this design is ordered, or you can make them now.'}
+                </p>
+              )}
+              {canMakeFiles ? (
+                <MakeFilesButton job={g.id} again={Boolean(productionZip)} />
+              ) : (
+                <p className="text-slate-500">This design has no drawing yet. Make it from the uploaded photo first.</p>
+              )}
+            </div>
           </Card>
         </div>
       )}

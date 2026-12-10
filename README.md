@@ -10,7 +10,8 @@ pendant:
    silver or gold.
 3. **A realistic product photo** of the finished pendant for your online
    store.
-4. **Files for production:** a DXF for the laser software, and an SVG.
+4. **Files for production:** a DXF for the laser software, a Rhino 3DM, and an SVG.
+   For a shop order they are made on their own once the order comes in.
 
 ```bash
 npm install
@@ -36,7 +37,7 @@ issue, not a bug.
 | 6. Preview | Compare silver and gold, and check the cut layout (black engraving, red cut line, ring) | Drawn instantly in the browser |
 | 7. Adjust the artwork | Zoom, rotate and move the drawing | Drawn instantly in the browser |
 | 8. Product photo | Click **Make silver photo** or **Make gold photo** | **Second AI call**, once for each metal you click, about 13 seconds |
-| 9. Files for production | Click **Get production files** | DXF and SVG. No AI |
+| 9. Files for production | Click **Get production files** | DXF, 3DM (Rhino) and SVG |
 | 10. Download a preview | Pick the sketch or a metal preview | PNG with a see-through background. No AI |
 
 **Cost per design:** one AI call for the sketch, plus one for each product
@@ -70,7 +71,7 @@ or octagonal pendant. Heart and round can also have a red or blue enamel rim
 |---|---|---|---|
 | Sketch | PNG, see-through background | Gemini, then cleaned up | Reference artwork |
 | Product photo | PNG or JPEG (whichever Gemini returns; the file name matches) | Gemini, from a flat drawing of the exact design | Your online store |
-| Production files | **DXF**, SVG | The cut layout traced to vectors, artwork unaltered, no AI | The laser software |
+| Production files | **DXF**, **3DM** (Rhino 5), SVG | The cut layout traced to vectors | The laser software, and Rhino |
 | Cut layout | PNG, white background | Drawn in the browser from the same shapes as the files | Checking the cut line and ring before production |
 | Preview image | PNG, see-through background | Drawn in the browser | Sharing quickly |
 
@@ -83,6 +84,15 @@ default. You can resize them in your software.
 
 They're flat 2D curves with no depth, and they are the cut layout as it is
 shown on screen: nothing in the drawing is cleaned up or removed on the way.
+
+**When a shop order comes in** (the Shopify "Order creation" webhook), the
+files for each ordered design are made on the server from its saved sketch,
+laid out on the pendant that was bought as the shop showed it, and kept with
+the design: `production-files.zip` (DXF, 3DM, SVG, PNG) and the `.3dm` on
+its own, named by the design ID (`TT-8F0C21.3dm`). The admin panel's design
+page has the downloads, and **Make the files again** if that failed. Find a
+design on **Designs** by the ID the customer sees (`TT-8F0C21`) or by the
+order number (`#1042`). See `lib/production-files.ts`.
 
 Always look over each product photo before posting it. Gemini is told not to
 change the engraving or add text or hallmarks, but it's still an AI image.

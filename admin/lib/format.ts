@@ -41,3 +41,8 @@ const STEP_NAMES: Record<string, string> = {
 export function stepName(kind: string): string {
   return STEP_NAMES[kind] ?? kind;
 }
+
+/** A design's ID as the customer sees it on the shop, e.g. "TT-8F0C21": the end of its folder (lib/design-ref.ts in the tool). */
+export function designRef(folder: string | null | undefined): string {
+  return folder ? `TT-${folder.slice(-6).toUpperCase()}` : '';
+}

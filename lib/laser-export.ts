@@ -11,8 +11,8 @@
  * workshop's laser software reads. The artwork goes in as it is handed to
  * this module; the one alteration made for production, taking the fine
  * shading off faces, happens before it gets here (lib/face-clean.ts, called
- * from the route). (A Rhino .3dm of the same curves was made too; the client
- * asked for the DXF alone.)
+ * from the route). The Rhino .3dm carries the very same polylines on the
+ * same layers (lib/rhino-export.ts), so the two files can never disagree.
  *
  * PIPELINE
  * ========
@@ -38,6 +38,7 @@
  *        v
  *   flatten every curve to polylines, scale to real-world millimeters,
  *   write LWPOLYLINE / CIRCLE entities                                (deliverable 2: DXF)
+ *   the same polylines as Rhino curves on CUT/ENGRAVE layers          (deliverable 4: 3DM)
  */
 
 import sharp from 'sharp';
@@ -52,6 +53,7 @@ import {
   type SilhouetteContour,
 } from './pendant-geometry';
 import { PENDANT_VIEWBOX, type PendantTransform, type ShapeId } from './pendant-shapes';
+import { buildRhino3dm } from './rhino-export';
 import { flattenPath, type Point } from './svg-path-flatten';
 
 if (typeof window !== 'undefined') {
@@ -265,6 +267,8 @@ export interface LaserExportInput {
 export interface LaserExportResult {
   svg: string;
   dxf: string;
+  /** The Rhino 5 .3dm of the same curves, as raw bytes. */
+  threeDm: Uint8Array;
   /** Transparent PNG of the same transformed, shape-clipped artwork, as a data URL. */
   pngDataUrl: string;
   widthMm: number;
@@ -339,6 +343,7 @@ export async function buildLaserExportAssets(input: LaserExportInput): Promise<L
   const dxfCircles: DxfCircleSpec[] = [];
 
   const dxf = buildDxf(dxfPolylines, dxfCircles);
+  const threeDm = await buildRhino3dm(dxfPolylines);
 
-  return { svg, dxf, pngDataUrl, widthMm, heightMm };
+  return { svg, dxf, threeDm, pngDataUrl, widthMm, heightMm };
 }

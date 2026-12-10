@@ -50,11 +50,14 @@ export async function GET(request: Request): Promise<Response> {
       const cache = REPLACED.test(name) ? 'private, no-cache' : 'private, max-age=86400';
       return new Response(new Uint8Array(small), { headers: { 'Content-Type': 'image/webp', 'Cache-Control': cache } });
     }
+    // Production files are downloads, replaced when made again; the zip is named for its design ("TT-8F0C21-production-files.zip").
+    const download = /\.(zip|3dm)$/.test(name);
+    const saveAs = name === 'production-files.zip' ? `TT-${path.split('/')[2].slice(-6).toUpperCase()}-${name}` : name;
     return new Response(file.stream, {
       headers: {
         'Content-Type': file.blob.contentType,
-        'Cache-Control': REPLACED.test(name) ? 'private, no-cache' : 'private, max-age=300',
-        ...(name.endsWith('.zip') ? { 'Content-Disposition': `attachment; filename="${name}"` } : {}),
+        'Cache-Control': REPLACED.test(name) || download ? 'private, no-cache' : 'private, max-age=300',
+        ...(download ? { 'Content-Disposition': `attachment; filename="${saveAs}"` } : {}),
       },
     });
   } catch {

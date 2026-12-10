@@ -226,7 +226,8 @@ function toGeneration(r: Record<string, unknown>): Generation {
  * ./access.ts) leaves out what that login may not see.
  */
 /** `by` is a login id, or 'customers' for designs shop customers made themselves. */
-export async function generations(limit = 200, by: string | null = null, phone: string | null = null, viewer: string | null = null): Promise<Generation[]> {
+export async function generations(limit = 200, by: string | null = null, phone: string | null = null, viewer: string | null = null, search: string | null = null): Promise<Generation[]> {
+  const find = searchTerms(search);
   const rows = await db()`
     select g.*, fb.liked, fb.disliked, (select count(*) from orders o where o.generation_id = g.id)::int as ordered, coalesce(c.cost_usd, 0)::float as cost_usd, coalesce(c.photos, 0)::int as photos, coalesce(c.files, 0)::int as files, s.file as sketch_file, up.file as upload_file, p.file as photo_file, coalesce(u.name, case when g.created_by is not null then 'Removed login' when g.phone is not null then 'Customer ' || g.phone end) as made_by
     from generations g
@@ -253,9 +254,29 @@ export async function generations(limit = 200, by: string | null = null, phone: 
     ) fb on true
     where (${by}::text is null or g.created_by = ${by} or (${by} = 'customers' and g.created_by is null and g.phone is not null)) and (${phone}::text is null or g.phone = ${phone})
       and (${viewer}::text is null or g.created_by = ${viewer} or exists (select 1 from orders o where o.generation_id = g.id))
+      and (${find.job}::text is null or g.id = ${find.job} or right(g.folder, 6) = ${find.ref}
+           or exists (select 1 from orders o where o.generation_id = g.id and o.order_name = ${find.order}))
     order by g.created_at desc
     limit ${limit}`;
   return rows.map(toGeneration);
+}
+
+/**
+ * What a search on Designs may be: the design ID the customer sees ("TT-8F0C21",
+ * lib/design-ref.ts in the tool: the end of the design's folder), the
+ * shop's order number ("#1042"), or the drawing job's own id. Typed any way:
+ * "tt8f0c21", "8F0C21", "1042", "batches/abc…".
+ */
+function searchTerms(search: string | null): { job: string | null; ref: string | null; order: string | null } {
+  const s = (search ?? '').trim().replace(/\s+/g, '');
+  if (!s) return { job: null, ref: null, order: null };
+  const ref = s.replace(/^tt-?/i, '').toLowerCase();
+  const digits = s.replace(/^#/, '');
+  return {
+    job: s.startsWith('batches/') ? s : `batches/${s}`,
+    ref: /^[0-9a-f]{6}$/.test(ref) ? ref : null,
+    order: /^\d+$/.test(digits) ? `#${digits}` : null,
+  };
 }
 
 export interface Step {
@@ -271,7 +292,7 @@ export interface Step {
 
 /** One generation and every step that belongs to it, oldest first; null when `viewer` may not see it. */
 export async function generation(id: string, viewer: string | null = null): Promise<{ generation: Generation; steps: Step[] } | null> {
-  const found = (await generations(1000, null, null, viewer)).find((g) => g.id === id);
+  const found = (await generations(1000, null, null, viewer, id)).find((g) => g.id === id);
   if (!found) return null;
   const order = found.folder ? found.folder.slice(-10) : '';
   const rows = await db()`

@@ -1,8 +1,9 @@
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import { BASE_PATH } from '@/lib/base-path';
 import { canSeeCosts, viewerOf } from '@/lib/access';
 import { requireScreen } from '@/lib/auth';
-import { rupees, when } from '@/lib/format';
+import { designRef, rupees, when } from '@/lib/format';
 import { generations, makers } from '@/lib/queries';
 import { customers } from '@/lib/shop-queries';
 import { RemakeButton } from './[id]/remake';
@@ -10,25 +11,28 @@ import { Card, Empty, MarketingUse, PageTitle, Stat, Status, td, th } from '@/li
 
 const ABANDONED = new Set(['abandoned', 'left_before_photo']);
 
-export default async function DesignsPage({ searchParams }: { searchParams: Promise<{ by?: string; phone?: string; status?: string; from?: string }> }) {
+export default async function DesignsPage({ searchParams }: { searchParams: Promise<{ by?: string; phone?: string; status?: string; from?: string; q?: string }> }) {
   const me = await requireScreen('designs');
   const params = await searchParams;
   const by = params.by || null;
   const phone = params.phone || null;
+  const q = params.q?.trim().slice(0, 80) || null;
   const abandonedOnly = params.status === 'abandoned';
   const costs = canSeeCosts(me);
   // Back goes where this list was opened from: Customers, or Designs.
   const fromCustomers = params.from === 'customers';
   // A design opened from here comes back to this same list.
-  const listQuery = new URLSearchParams(Object.entries({ by, phone, status: params.status, from: fromCustomers ? 'customers' : null }).filter((e): e is [string, string] => Boolean(e[1]))).toString();
+  const listQuery = new URLSearchParams(Object.entries({ by, phone, status: params.status, from: fromCustomers ? 'customers' : null, q }).filter((e): e is [string, string] => Boolean(e[1]))).toString();
   // One customer's designs: every one, not just the latest 200 of the shop.
   const [all, people, found] = await Promise.all([
-    generations(phone ? 1000 : 200, by, phone, viewerOf(me)),
+    generations(phone || q ? 1000 : 200, by, phone, viewerOf(me), q),
     makers(),
     phone ? customers(phone) : Promise.resolve([]),
   ]);
   const customer = found.find((c) => c.phone === phone) ?? null;
   const rows = abandonedOnly ? all.filter((g) => ABANDONED.has(g.status)) : all;
+  // A search that finds one design opens it.
+  if (q && rows.length === 1) redirect(`/generations/${rows[0].id.replace('batches/', '')}`);
   const chip = (active: boolean) =>
     `rounded-full border px-3 py-1 text-sm ${active ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'}`;
   return (
@@ -49,7 +53,29 @@ export default async function DesignsPage({ searchParams }: { searchParams: Prom
       ) : (
         <PageTitle title="Designs" hint="Every design, newest first: the pendant photo that was made, and who made it — a team member or a shop customer by their number. Abandoned ones show whether they were left while drawing or before the pendant photo." />
       )}
-      {!phone && people.length > 0 && (
+      {!phone && (
+        <form action={`${BASE_PATH}/generations`} className="mb-4 flex flex-wrap items-center gap-2">
+          <label htmlFor="q" className="text-sm text-slate-500">
+            Find a design
+          </label>
+          <input
+            id="q"
+            name="q"
+            defaultValue={q ?? ''}
+            placeholder="Design ID (TT-8F0C21) or order number (#1042)"
+            className="w-80 max-w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm"
+          />
+          <button type="submit" className="rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-800">
+            Search
+          </button>
+          {q && (
+            <Link href="/generations" className="text-sm text-slate-600 underline">
+              Clear
+            </Link>
+          )}
+        </form>
+      )}
+      {!phone && !q && people.length > 0 && (
         <div className="mb-4 flex flex-wrap items-center gap-2">
           <span className="text-sm text-slate-500">Made by</span>
           <Link href="/generations" className={chip(!by && !phone && !abandonedOnly)}>
@@ -70,7 +96,7 @@ export default async function DesignsPage({ searchParams }: { searchParams: Prom
       )}
       <Card>
         {rows.length === 0 ? (
-          <Empty>{phone ? 'This customer has not made a design yet.' : abandonedOnly ? 'Nothing abandoned among the latest designs.' : by === 'customers' ? 'No customer designs among the latest.' : by ? 'Nothing made by this person yet.' : 'Nothing has been made since tracking was switched on.'}</Empty>
+          <Empty>{q ? `No design has the ID or order number “${q}”.` : phone ? 'This customer has not made a design yet.' : abandonedOnly ? 'Nothing abandoned among the latest designs.' : by === 'customers' ? 'No customer designs among the latest.' : by ? 'Nothing made by this person yet.' : 'Nothing has been made since tracking was switched on.'}</Empty>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full">
@@ -79,6 +105,7 @@ export default async function DesignsPage({ searchParams }: { searchParams: Prom
                   <th className={th}>Uploaded photo</th>
                   <th className={th}>Pendant photo</th>
                   <th className={th}>Sketch</th>
+                  <th className={th}>Design ID</th>
                   <th className={th}>Started</th>
                   <th className={th}>Style</th>
                   <th className={th}>Made by</th>
@@ -120,6 +147,11 @@ export default async function DesignsPage({ searchParams }: { searchParams: Prom
                             // eslint-disable-next-line @next/next/no-img-element -- served by our own signed-in route, not a public URL
                             <img src={`${BASE_PATH}/api/file?path=${encodeURIComponent(g.sketchFile)}&w=160`} alt="Sketch" loading="lazy" className="h-full w-full object-contain" />
                           ) : null}
+                        </Link>
+                      </td>
+                      <td className={`${td} whitespace-nowrap font-mono text-xs`}>
+                        <Link href={href} className="text-slate-900 underline-offset-2 hover:underline">
+                          {designRef(g.folder) || '—'}
                         </Link>
                       </td>
                       <td className={`${td} whitespace-nowrap`}>

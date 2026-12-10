@@ -7,7 +7,17 @@ const nextConfig: NextConfig = {
   // that check ("Right-hand side of 'instanceof' is not callable"). Leaving
   // it as a plain Node `require()` — exactly what this option is for —
   // avoids the rewrite. Only used server-side, in lib/laser-export.ts.
-  serverExternalPackages: ["potrace"],
+  //
+  // `rhino3dm` (lib/rhino-export.ts) is WASM that finds its own .wasm file
+  // next to itself at load time; bundled, that lookup breaks.
+  serverExternalPackages: ["potrace", "rhino3dm"],
+  // It reads rhino3dm.wasm from disk rather than importing it, so file
+  // tracing can't see it: without this the 3DM fails on Vercel only.
+  outputFileTracingIncludes: {
+    "/api/export-laser": ["./node_modules/rhino3dm/rhino3dm.wasm"],
+    "/api/production-files": ["./node_modules/rhino3dm/rhino3dm.wasm"],
+    "/api/shopify/orders-create": ["./node_modules/rhino3dm/rhino3dm.wasm"],
+  },
   // The admin panel (admin/) is its own app, deployed as its own Vercel
   // project, and served here at /admin: every request under it is handed on.
   // Who may show these pages in a frame: the shop customer's page only on
