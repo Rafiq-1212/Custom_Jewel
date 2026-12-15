@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "check:dxf": "esbuild tests/dxf-export.check.ts --bundle --platform=node --log-level=warning | node"
   },
   "dependencies": {
     "@google/genai": "^2.21.0",

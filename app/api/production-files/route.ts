@@ -29,7 +29,7 @@ export async function POST(request: Request): Promise<Response> {
     const made = await productionFilesForJob(job, { title: line?.product ?? null, variant: line?.variant ?? null, userId: maker.id });
     if (!made.ok) return Response.json({ success: false, error: made.reason }, { status: 422 });
     if (!made.made.zipFile) return Response.json({ success: false, error: 'The files were made but could not be saved. Please try again.' }, { status: 502 });
-    return Response.json({ success: true, zip: made.made.zipFile, threeDm: made.made.threeDmFile, ref: made.ref });
+    return Response.json({ success: true, zip: made.made.zipFile, dxf: made.made.dxfFile, threeDm: made.made.threeDmFile, ref: made.ref });
   } catch (error) {
     console.error('[production-files]', job, error instanceof Error ? error.message : error);
     return Response.json({ success: false, error: 'We couldn\'t make the files. Please try again.' }, { status: 502 });

@@ -10,8 +10,9 @@
  *   as the shop showed it (components/try/pipeline.ts), with the cut line
  *   traced here by the same steps the browser runs (lib/edge-cut-contour.ts).
  *
- * Kept as production-files.zip (everything) and the .3dm on its own, named
- * by the design's ID, so the workshop can open it in Rhino straight away.
+ * Kept as production-files.zip (everything), and the .dxf and the .3dm each
+ * on their own, named by the design's ID, so the workshop can load the DXF
+ * into the laser software, or open the 3DM in Rhino, straight away.
  */
 
 import { get } from '@vercel/blob';
@@ -56,6 +57,7 @@ export interface Made {
   result: LaserExportResult;
   /** The zip's path in the store, null if it could not be saved. */
   zipFile: string | null;
+  dxfFile: string | null;
   threeDmFile: string | null;
   costUsd: number;
 }
@@ -81,7 +83,9 @@ export async function keepFiles(
 ): Promise<Made> {
   const { result } = made;
   const ref = designRef(folder) || 'pendant';
-  const [zipFile, threeDmFile] = await Promise.all([
+  const [zipFile, dxfFile, threeDmFile] = await Promise.all([
+    // As bytes: `archive` reads a string as a data URL.
+    archive(folder, `${ref}.dxf`, Buffer.from(result.dxf, 'utf8'), 'application/dxf', { latestOnly: true }),
     archive(
       folder,
       'production-files.zip',
@@ -97,7 +101,7 @@ export async function keepFiles(
     archive(folder, `${ref}.3dm`, result.threeDm, 'application/octet-stream', { latestOnly: true }),
   ]);
   await trackEvent({ kind: 'production_files', folder, detail, costUsd: made.costUsd, file: zipFile, ...who });
-  return { ...made, zipFile, threeDmFile };
+  return { ...made, zipFile, dxfFile, threeDmFile };
 }
 
 /**

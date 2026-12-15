@@ -24,6 +24,24 @@ export type Polyline = Point[];
 
 const BEZIER_STEPS = 24;
 const ARC_STEPS = 32;
+/** A curve is never cut into more pieces than this, whatever tolerance is asked for. */
+const MAX_STEPS = 512;
+
+/**
+ * How many straight pieces a Bézier needs to stay within `tolerance` of the
+ * true curve. `bend` is the largest second difference of its control points
+ * (|P0 - 2P1 + P2| ...), `factor` 0.75 for a cubic and 0.25 for a quadratic:
+ * the standard bound on a chord's distance from its curve. With no tolerance
+ * it is the fixed count this module has always used.
+ */
+function bezierSteps(bend: number, factor: number, tolerance: number | undefined): number {
+  if (!tolerance) return BEZIER_STEPS;
+  return Math.min(MAX_STEPS, Math.max(1, Math.ceil(Math.sqrt((factor * bend) / tolerance))));
+}
+
+function bendOf(a: Point, b: Point, c: Point): number {
+  return Math.hypot(a.x - 2 * b.x + c.x, a.y - 2 * b.y + c.y);
+}
 
 function cubicPoint(p0: Point, p1: Point, p2: Point, p3: Point, t: number): Point {
   const mt = 1 - t;
@@ -67,6 +85,7 @@ function flattenArc(
   largeArcFlag: number,
   sweepFlag: number,
   end: Point,
+  tolerance?: number,
 ): Point[] {
   if (rxIn === 0 || ryIn === 0 || (start.x === end.x && start.y === end.y)) {
     return [end];
@@ -105,9 +124,13 @@ function flattenArc(
   if (sweepFlag === 0 && dtheta > 0) dtheta -= 2 * Math.PI;
   if (sweepFlag === 1 && dtheta < 0) dtheta += 2 * Math.PI;
 
+  // A chord across `step` radians of a circle of radius r sits r(1 - cos(step/2)) inside it.
+  const steps = tolerance
+    ? Math.min(MAX_STEPS, Math.max(1, Math.ceil(Math.abs(dtheta) / (2 * Math.acos(Math.max(-1, 1 - tolerance / Math.max(rx, ry)))))))
+    : ARC_STEPS;
   const points: Point[] = [];
-  for (let i = 1; i <= ARC_STEPS; i++) {
-    const t = i / ARC_STEPS;
+  for (let i = 1; i <= steps; i++) {
+    const t = i / steps;
     const angle = theta1 + t * dtheta;
     const cosA = Math.cos(angle);
     const sinA = Math.sin(angle);
@@ -127,8 +150,13 @@ function flattenArc(
  * shape paths and potrace's traced output ever emit. `S`/`T` (smooth curve
  * shorthands) are not needed by either producer and are intentionally
  * unsupported rather than silently approximated.
+ *
+ * With a `tolerance` (in the path's own units) each curve is cut into as
+ * many pieces as it takes to stay that close to the true curve: few for a
+ * gentle or tiny one, many for a large tight one. Without it, every curve
+ * gets the same fixed count, which is what the previews are built on.
  */
-export function flattenPath(d: string): Polyline[] {
+export function flattenPath(d: string, tolerance?: number): Polyline[] {
   const commands = parseSvgPath(d);
   const polylines: Polyline[] = [];
   let current: Polyline = [];
@@ -169,8 +197,9 @@ export function flattenPath(d: string): Polyline[] {
         const p1 = point(args[0], args[1]);
         const p2 = point(args[2], args[3]);
         const p3 = point(args[4], args[5]);
-        for (let i = 1; i <= BEZIER_STEPS; i++) {
-          push(cubicPoint(from, p1, p2, p3, i / BEZIER_STEPS));
+        const steps = bezierSteps(Math.max(bendOf(from, p1, p2), bendOf(p1, p2, p3)), 0.75, tolerance);
+        for (let i = 1; i <= steps; i++) {
+          push(cubicPoint(from, p1, p2, p3, i / steps));
         }
         break;
       }
@@ -178,15 +207,16 @@ export function flattenPath(d: string): Polyline[] {
         const from = cur;
         const p1 = point(args[0], args[1]);
         const p2 = point(args[2], args[3]);
-        for (let i = 1; i <= BEZIER_STEPS; i++) {
-          push(quadPoint(from, p1, p2, i / BEZIER_STEPS));
+        const steps = bezierSteps(bendOf(from, p1, p2), 0.25, tolerance);
+        for (let i = 1; i <= steps; i++) {
+          push(quadPoint(from, p1, p2, i / steps));
         }
         break;
       }
       case 'A': {
         const [rx, ry, xrot, largeArc, sweep, ex, ey] = args;
         const end = point(ex, ey);
-        for (const p of flattenArc(cur, rx, ry, xrot, largeArc, sweep, end)) push(p);
+        for (const p of flattenArc(cur, rx, ry, xrot, largeArc, sweep, end, tolerance)) push(p);
         break;
       }
       case 'Z': {
@@ -204,6 +234,50 @@ export function flattenPath(d: string): Polyline[] {
 
   if (current.length) polylines.push(current);
   return polylines;
+}
+
+/**
+ * `points` with every one left out that sits within `tolerance` of the line
+ * through the points kept either side of it (Douglas-Peucker). The first and
+ * last are always kept, so a closed outline handed over with its first point
+ * repeated at the end comes back the same way. Also what takes out repeated
+ * points and the middle of a straight run.
+ */
+export function simplifyPolyline(points: Polyline, tolerance: number): Polyline {
+  if (points.length < 3) return points;
+  const keep = new Uint8Array(points.length);
+  keep[0] = 1;
+  keep[points.length - 1] = 1;
+  // A stack, not recursion: an outline can be thousands of points long.
+  const stack: Array<[number, number]> = [[0, points.length - 1]];
+  while (stack.length) {
+    const [a, b] = stack.pop() as [number, number];
+    const ax = points[a].x;
+    const ay = points[a].y;
+    const dx = points[b].x - ax;
+    const dy = points[b].y - ay;
+    const lengthSq = dx * dx + dy * dy;
+    let farthest = -1;
+    let farthestSq = tolerance * tolerance;
+    for (let i = a + 1; i < b; i++) {
+      const px = points[i].x - ax;
+      const py = points[i].y - ay;
+      // Distance to the segment, not the endless line: on a closed outline a and b are the same point.
+      const t = lengthSq ? Math.max(0, Math.min(1, (px * dx + py * dy) / lengthSq)) : 0;
+      const ex = px - t * dx;
+      const ey = py - t * dy;
+      const distanceSq = ex * ex + ey * ey;
+      if (distanceSq > farthestSq) {
+        farthestSq = distanceSq;
+        farthest = i;
+      }
+    }
+    if (farthest > 0) {
+      keep[farthest] = 1;
+      stack.push([a, farthest], [farthest, b]);
+    }
+  }
+  return points.filter((_, i) => keep[i]);
 }
 
 export function boundsOf(polylines: Polyline[]): { minX: number; minY: number; maxX: number; maxY: number } {

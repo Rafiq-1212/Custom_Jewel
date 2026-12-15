@@ -41,6 +41,7 @@ function caption(name: string): string {
   if (name.includes('product-gold')) return 'Product photo, gold';
   if (name.includes('product-silver')) return 'Product photo, silver';
   if (name.includes('production-files')) return 'Production files (DXF, 3DM, SVG, PNG)';
+  if (name.endsWith('.dxf')) return 'DXF for the laser';
   if (name.endsWith('.3dm')) return 'Rhino 3DM';
   return name;
 }
@@ -59,8 +60,9 @@ export default async function GenerationPage({ params, searchParams }: { params:
   const pictures = files.filter((f) => isPicture(f.name));
   const downloads = files.filter((f) => !isPicture(f.name));
   const ref = designRef(g.folder);
-  // The newest set: the zip and the Rhino file on its own (lib/production-files.ts in the tool).
+  // The newest set: the DXF and the Rhino file each on their own, and the zip of everything (lib/production-files.ts in the tool).
   const productionZip = downloads.find((f) => f.name === 'production-files.zip') ?? null;
+  const dxf = downloads.find((f) => f.name.endsWith('.dxf')) ?? null;
   const rhino = downloads.find((f) => f.name.endsWith('.3dm')) ?? null;
   const madeFiles = steps.filter((s) => s.kind === 'production_files').at(-1) ?? null;
   const canMakeFiles = Boolean(g.folder) && g.status !== 'photo_only' && Boolean(g.sketchFile);
@@ -134,7 +136,16 @@ export default async function GenerationPage({ params, searchParams }: { params:
                     {madeFiles ? ` Made ${when(madeFiles.createdAt)}${madeFiles.by ? ` by ${madeFiles.by}` : ''}.` : ''}
                   </p>
                   <div className="flex flex-wrap gap-3">
-                    <a href={`${BASE_PATH}/api/file?path=${encodeURIComponent(productionZip.path)}`} className="rounded-lg bg-slate-900 px-4 py-2 font-medium text-white hover:bg-slate-800">
+                    {/* The DXF leads: it is the file the laser takes. Sets made before it was kept on its own have it in the zip only. */}
+                    {dxf && (
+                      <a href={`${BASE_PATH}/api/file?path=${encodeURIComponent(dxf.path)}`} className="rounded-lg bg-slate-900 px-4 py-2 font-medium text-white hover:bg-slate-800">
+                        Download DXF ({size(dxf.size)})
+                      </a>
+                    )}
+                    <a
+                      href={`${BASE_PATH}/api/file?path=${encodeURIComponent(productionZip.path)}`}
+                      className={dxf ? 'rounded-lg border border-slate-300 bg-white px-4 py-2 font-medium text-slate-700 hover:bg-slate-50' : 'rounded-lg bg-slate-900 px-4 py-2 font-medium text-white hover:bg-slate-800'}
+                    >
                       Download all (zip, {size(productionZip.size)})
                     </a>
                     {rhino && (

@@ -70,7 +70,7 @@ export interface SilhouetteContour {
 }
 
 /** Signed area (shoelace); the sign encodes winding direction in this Y-down space. */
-function signedArea(points: Point[]): number {
+export function signedArea(points: Point[]): number {
   let area = 0;
   for (let i = 0, n = points.length; i < n; i++) {
     const a = points[i];

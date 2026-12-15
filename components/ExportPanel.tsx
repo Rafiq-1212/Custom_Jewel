@@ -113,9 +113,10 @@ export function ExportPanel({
   return (
     <div className="flex flex-col gap-3">
       <p className="text-xs text-slate-500">
-        Files for making the pendant, measured in millimetres. The red line is where the metal gets cut and the black
-        is what gets engraved. The fine shading on faces is left out of these files, and the shading on clothes is
-        opened up, so neither engraves as a dark patch. Use the DXF for the laser software, the 3DM for Rhino and the SVG for anything else; the PNG is the engraving on its own, as a picture.
+        Files for making the pendant, measured in millimetres. The red line is where the metal gets cut and the filled
+        shapes are what gets engraved (blue outlines in the DXF). The fine shading on faces is left out of these files, and the shading on clothes is
+        opened up, so neither engraves as a dark patch. The DXF is the file for the laser software: it opens in millimetres, with the
+        engraving first on the ENGRAVE layer and the cut last on the CUT layer. The 3DM is for Rhino and the SVG for anything else; the PNG is the engraving on its own, as a picture.
       </p>
       {error && (
         <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700">
@@ -133,7 +134,11 @@ export function ExportPanel({
         </button>
       ) : (
         <div className="flex flex-wrap items-center gap-3">
-          <button type="button" onClick={() => downloadFile(`${baseName}.dxf`, assets.dxf, 'application/dxf')} className={fileButton}>
+          <button
+            type="button"
+            onClick={() => downloadFile(`${baseName}.dxf`, assets.dxf, 'application/dxf')}
+            className="inline-flex items-center justify-center gap-2 rounded-full bg-slate-900 px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-slate-800"
+          >
             Download DXF (laser cutter)
           </button>
           <button type="button" onClick={async () => downloadFile(`${baseName}.3dm`, await dataUrlToBlob(`data:application/octet-stream;base64,${assets.threeDmBase64}`))} className={fileButton}>

@@ -51,7 +51,7 @@ export async function GET(request: Request): Promise<Response> {
       return new Response(new Uint8Array(small), { headers: { 'Content-Type': 'image/webp', 'Cache-Control': cache } });
     }
     // Production files are downloads, replaced when made again; the zip is named for its design ("TT-8F0C21-production-files.zip").
-    const download = /\.(zip|3dm)$/.test(name);
+    const download = /\.(zip|dxf|3dm)$/.test(name);
     const saveAs = name === 'production-files.zip' ? `TT-${path.split('/')[2].slice(-6).toUpperCase()}-${name}` : name;
     return new Response(file.stream, {
       headers: {

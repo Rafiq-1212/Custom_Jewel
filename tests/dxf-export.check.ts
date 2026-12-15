@@ -1,0 +1,52 @@
+/**
+ * The one check of the laser DXF: `npm run check:dxf`. It fails if the file
+ * stops being plain R12 that a strict reader opens, or if a curve is no
+ * longer flattened to the tolerance asked for.
+ */
+import assert from 'node:assert/strict';
+import { buildDxf } from '../lib/dxf-writer';
+import { flattenPath, simplifyPolyline } from '../lib/svg-path-flatten';
+
+// A circle of radius 45 flattened to 0.01: every flat stays that close to it, and it takes more than the fixed 64.
+const [circle] = flattenPath('M5 50 A45 45 0 1 0 95 50 A45 45 0 1 0 5 50 Z', 0.01);
+for (let i = 0; i + 1 < circle.length; i++) {
+  const sag = 45 - Math.hypot((circle[i].x + circle[i + 1].x) / 2 - 50, (circle[i].y + circle[i + 1].y) / 2 - 50);
+  assert.ok(sag <= 0.01 + 1e-9, `a flat sits ${sag} inside the circle`);
+}
+assert.ok(circle.length > 64);
+// Without a tolerance the previews' fixed count is untouched: 1 + 32 + 32 + the closing point.
+assert.equal(flattenPath('M5 50 A45 45 0 1 0 95 50 A45 45 0 1 0 5 50 Z')[0].length, 66);
+// A gentle curve gets few pieces, a straight "curve" one.
+assert.equal(flattenPath('M0 0 C1 0 2 0 3 0', 0.01)[0].length, 2);
+
+// Simplifying drops a repeated point and the middle of a straight run, and keeps a corner and both ends.
+const square = [{ x: 0, y: 0 }, { x: 5, y: 0 }, { x: 5, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }, { x: 0, y: 0 }];
+assert.deepEqual(simplifyPolyline(square, 0.001), [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }, { x: 0, y: 0 }]);
+
+const dxf = buildDxf([
+  { layer: 'ENGRAVE', closed: true, points: [{ x: 1, y: 1 }, { x: 2, y: 1 }, { x: 2, y: 2.00000004 }] },
+  { layer: 'CUT', closed: true, points: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }] },
+]);
+const lines = dxf.split('\r\n');
+assert.ok(!dxf.replace(/\r\n/g, '').includes('\n'), 'every line ends CRLF');
+assert.equal(lines.length % 2, 1, 'group code and value come in pairs');
+const pairs: Array<[string, string]> = [];
+for (let i = 0; i + 1 < lines.length; i += 2) pairs.push([lines[i], lines[i + 1]]);
+const entities = pairs.filter(([code]) => code === '0').map(([, value]) => value);
+// R12 and nothing later: no LWPOLYLINE, and each POLYLINE closed off by its SEQEND.
+assert.ok(dxf.includes('$ACADVER\r\n1\r\nAC1009'));
+assert.ok(!entities.includes('LWPOLYLINE'));
+assert.equal(entities.filter((e) => e === 'POLYLINE').length, 2);
+assert.equal(entities.filter((e) => e === 'VERTEX').length, 7);
+assert.equal(entities.filter((e) => e === 'SEQEND').length, 2);
+assert.equal(entities.at(-1), 'EOF');
+// The linetype the layers name is defined, and millimetres are declared.
+assert.ok(dxf.includes('LTYPE\r\n2\r\nCONTINUOUS'));
+assert.ok(dxf.includes('$INSUNITS\r\n70\r\n4'));
+// Engraving is written before the cut, in the order handed over.
+assert.ok(dxf.indexOf('POLYLINE\r\n8\r\nENGRAVE') < dxf.indexOf('POLYLINE\r\n8\r\nCUT'));
+// Numbers are plain decimals, and the extents are the drawing's own.
+assert.ok(pairs.filter(([code]) => code === '10' || code === '20').every(([, value]) => /^-?\d+\.\d{4}$/.test(value)));
+assert.ok(dxf.includes('$EXTMAX\r\n10\r\n10.0000\r\n20\r\n10.0000'));
+
+console.log('dxf export: ok');

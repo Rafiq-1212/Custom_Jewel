@@ -1,26 +1,48 @@
 /**
- * Minimal DXF (AutoCAD Drawing Exchange Format) writer.
+ * DXF (AutoCAD Drawing Exchange Format) writer, in the R12 dialect.
  *
- * Laser cutters (LightBurn, RDWorks, LaserGRBL, …) read DXF as one of their
- * few genuinely native vector formats. This writer
- * targets exactly what a laser job needs and nothing else: `LWPOLYLINE` for
- * every cut/engrave outline and `CIRCLE` for round features, on two layers
- * (CUT for the pendant perimeter and bail, ENGRAVE for the artwork) so the
- * two operations can be assigned different laser power/speed in the cutter's
- * own software.
+ * R12 is the one DXF every laser and CAD program reads the same way:
+ * LightBurn, RDWorks, EZCAD, LaserGRBL, CorelDRAW, Rhino, AutoCAD. A file
+ * in it has no handles, object tables or subclass markers to get wrong, and
+ * its outline entity is POLYLINE / VERTEX / SEQEND.
  *
- * DXF is a plain-text, well-documented format (the ASCII "group code / value"
- * pair structure below is the minimal valid R12-compatible subset — no
- * external DXF library pulled in for what is, at its core, string
- * concatenation against a fixed spec).
+ * (This writer used to put LWPOLYLINE, a later entity, under an R12 header
+ * and with none of the markers that entity needs. Forgiving programs drew
+ * it; strict ones refused the file or opened it empty.)
+ *
+ * What a file holds: closed outlines in millimetres on two layers, so each
+ * operation can be given its own power and speed in the laser software —
+ * ENGRAVE (blue) for the artwork, to be filled, and CUT (red) for the
+ * pendant's edge and holes. They are written in the order they should run:
+ * see `buildLaserExportAssets` in lib/laser-export.ts, which also turns the
+ * pendant's 100 x 116 viewBox into millimetres before this is called.
+ *
+ * Plain text against a fixed spec, so no DXF library is pulled in for it.
  */
 
-import type { Point, Polyline } from './svg-path-flatten';
+import type { Polyline } from './svg-path-flatten';
 
 export type DxfLayer = 'CUT' | 'ENGRAVE';
 
+/**
+ * AutoCAD colour index of each layer: 5 is blue, 1 is red. The colours this
+ * file has always had: a workshop's laser settings may be tied to them.
+ */
+const LAYER_COLOUR: Record<DxfLayer, number> = { ENGRAVE: 5, CUT: 1 };
+
+// CRLF: the laser programs are Windows programs, and some of the older ones
+// read a file with bare line feeds as one long line.
 function line(code: number, value: string | number): string {
-  return `${code}\n${value}\n`;
+  return `${code}\r\n${value}\r\n`;
+}
+
+/** A tenth of a micron: far finer than a laser can place a spot, and no float noise (1.0000000000002) or exponents in the file. */
+function mm(n: number): string {
+  return n.toFixed(4);
+}
+
+function point(x: number, y: number): string {
+  return line(10, mm(x)) + line(20, mm(y)) + line(30, mm(0));
 }
 
 function header(minX: number, minY: number, maxX: number, maxY: number): string {
@@ -28,22 +50,26 @@ function header(minX: number, minY: number, maxX: number, maxY: number): string 
     line(0, 'SECTION') +
     line(2, 'HEADER') +
     line(9, '$ACADVER') +
-    line(1, 'AC1009') +
-    line(9, '$INSUNITS') +
-    line(70, 4) + // 4 = millimeters
+    line(1, 'AC1009') + // R12
+    line(9, '$INSBASE') +
+    point(0, 0) +
     line(9, '$EXTMIN') +
-    line(10, minX) +
-    line(20, minY) +
+    point(minX, minY) +
     line(9, '$EXTMAX') +
-    line(10, maxX) +
-    line(20, maxY) +
+    point(maxX, maxY) +
+    // Millimetres. These two came after R12, but a program that knows them
+    // sizes the drawing without asking, and one that does not skips them.
+    line(9, '$INSUNITS') +
+    line(70, 4) +
+    line(9, '$MEASUREMENT') +
+    line(70, 1) +
     line(0, 'ENDSEC')
   );
 }
 
-function tablesSection(): string {
-  // Two layers: CUT (perimeter + bail) and ENGRAVE (the artwork), so the
-  // laser operator can assign different power/speed to each on import.
+function tables(): string {
+  // The layers name the CONTINUOUS linetype, so it has to be defined: a
+  // strict reader stops at a layer whose linetype is not in the file.
   const layer = (name: string, colour: number) =>
     line(0, 'LAYER') + line(2, name) + line(70, 0) + line(62, colour) + line(6, 'CONTINUOUS');
 
@@ -51,36 +77,25 @@ function tablesSection(): string {
     line(0, 'SECTION') +
     line(2, 'TABLES') +
     line(0, 'TABLE') +
+    line(2, 'LTYPE') +
+    line(70, 1) +
+    line(0, 'LTYPE') +
+    line(2, 'CONTINUOUS') +
+    line(70, 0) +
+    line(3, 'Solid line') +
+    line(72, 65) +
+    line(73, 0) +
+    line(40, mm(0)) +
+    line(0, 'ENDTAB') +
+    line(0, 'TABLE') +
     line(2, 'LAYER') +
-    line(70, 2) +
-    layer('CUT', 1) + // red
-    layer('ENGRAVE', 5) + // blue
+    line(70, 3) +
+    layer('0', 7) +
+    layer('ENGRAVE', LAYER_COLOUR.ENGRAVE) +
+    layer('CUT', LAYER_COLOUR.CUT) +
     line(0, 'ENDTAB') +
     line(0, 'ENDSEC')
   );
-}
-
-function polylineEntity(points: Polyline, layer: DxfLayer, closed: boolean): string {
-  if (points.length < 2) return '';
-  let entity =
-    line(0, 'LWPOLYLINE') +
-    line(8, layer) +
-    line(90, points.length) +
-    line(70, closed ? 1 : 0);
-  for (const p of points) {
-    entity += line(10, round(p.x)) + line(20, round(p.y));
-  }
-  return entity;
-}
-
-function circleEntity(center: Point, radius: number, layer: DxfLayer): string {
-  return line(0, 'CIRCLE') + line(8, layer) + line(10, round(center.x)) + line(20, round(center.y)) + line(40, round(radius));
-}
-
-function round(n: number): string {
-  // Six decimal places is far finer than any laser's positioning accuracy;
-  // it just avoids DXF readers choking on JS float noise (1.0000000000002).
-  return (Math.round(n * 1e6) / 1e6).toString();
 }
 
 export interface DxfPolylineSpec {
@@ -89,47 +104,58 @@ export interface DxfPolylineSpec {
   closed: boolean;
 }
 
-export interface DxfCircleSpec {
-  center: Point;
-  radius: number;
-  layer: DxfLayer;
+function polyline({ points, layer, closed }: DxfPolylineSpec): string {
+  if (points.length < 2) return '';
+  // The colour goes on the entity as well as the layer: some laser programs
+  // sort outlines by the colour each one carries and never read the layers.
+  const colour = LAYER_COLOUR[layer];
+  let entity =
+    line(0, 'POLYLINE') +
+    line(8, layer) +
+    line(62, colour) +
+    line(66, 1) + // vertices follow
+    point(0, 0) +
+    line(70, closed ? 1 : 0);
+  for (const p of points) {
+    entity += line(0, 'VERTEX') + line(8, layer) + point(p.x, p.y);
+  }
+  return entity + line(0, 'SEQEND') + line(8, layer);
 }
 
 /**
- * Assemble a complete, valid DXF document from already-flattened geometry.
- * Every polyline is expected in the same real-world unit (millimeters) —
- * `buildLaserExportAssets` in `lib/laser-export.ts` is what converts from the
- * pendant's abstract 100 x 116 viewBox into physical size before this is
- * called.
+ * A complete DXF of `polylines`, in the order given. Every point is in
+ * millimetres, Y up. A closed outline must not repeat its first point at the
+ * end: the closed flag joins it, and a repeat is a zero-length move.
  */
-export function buildDxf(
-  polylines: DxfPolylineSpec[],
-  circles: DxfCircleSpec[],
-): string {
-  const allPoints = polylines.flatMap((p) => p.points);
-  const xs = allPoints.map((p) => p.x).concat(circles.map((c) => c.center.x - c.radius), circles.map((c) => c.center.x + c.radius));
-  const ys = allPoints.map((p) => p.y).concat(circles.map((c) => c.center.y - c.radius), circles.map((c) => c.center.y + c.radius));
-  // Plain loops, not `Math.min(...xs)` — a detailed real-photo engraving
-  // traced by potrace can produce tens of thousands of points, and spreading
-  // an array that large as call arguments throws "Maximum call stack size
-  // exceeded" (verified directly: a two-person Free Edge Cut sketch hit
-  // exactly this on the DXF export path). A loop has no such limit.
-  const extent = (values: number[]): { min: number; max: number } => {
-    let min = Infinity;
-    let max = -Infinity;
-    for (const v of values) {
-      if (v < min) min = v;
-      if (v > max) max = v;
+export function buildDxf(polylines: DxfPolylineSpec[]): string {
+  // Plain loops, not `Math.min(...xs)`: an engraving has tens of thousands
+  // of points, and that many call arguments overflow the stack.
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const { points } of polylines) {
+    for (const p of points) {
+      if (p.x < minX) minX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y > maxY) maxY = p.y;
     }
-    return { min, max };
-  };
-  const { min: minX, max: maxX } = xs.length ? extent(xs) : { min: 0, max: 0 };
-  const { min: minY, max: maxY } = ys.length ? extent(ys) : { min: 0, max: 0 };
+  }
+  if (minX > maxX) minX = minY = maxX = maxY = 0;
 
-  let entities = line(0, 'SECTION') + line(2, 'ENTITIES');
-  for (const spec of polylines) entities += polylineEntity(spec.points, spec.layer, spec.closed);
-  for (const spec of circles) entities += circleEntity(spec.center, spec.radius, spec.layer);
-  entities += line(0, 'ENDSEC');
-
-  return header(minX, minY, maxX, maxY) + tablesSection() + entities + line(0, 'EOF');
+  // Joined once at the end: adding to one string per vertex is slow at this size.
+  const entities = polylines.map(polyline).join('');
+  return (
+    header(minX, minY, maxX, maxY) +
+    tables() +
+    line(0, 'SECTION') +
+    line(2, 'BLOCKS') +
+    line(0, 'ENDSEC') +
+    line(0, 'SECTION') +
+    line(2, 'ENTITIES') +
+    entities +
+    line(0, 'ENDSEC') +
+    line(0, 'EOF')
+  );
 }
