@@ -1,6 +1,6 @@
 /**
  * The one check of the laser DXF: `npm run check:dxf`. It fails if the file
- * stops being plain R12 that a strict reader opens, or if a curve is no
+ * stops being a whole R2000 file with thin outlines, or if a curve is no
  * longer flattened to the tolerance asked for.
  */
 import assert from 'node:assert/strict';
@@ -33,20 +33,24 @@ assert.equal(lines.length % 2, 1, 'group code and value come in pairs');
 const pairs: Array<[string, string]> = [];
 for (let i = 0; i + 1 < lines.length; i += 2) pairs.push([lines[i], lines[i + 1]]);
 const entities = pairs.filter(([code]) => code === '0').map(([, value]) => value);
-// R12 and nothing later: no LWPOLYLINE, and each POLYLINE closed off by its SEQEND.
-assert.ok(dxf.includes('$ACADVER\r\n1\r\nAC1009'));
-assert.ok(!entities.includes('LWPOLYLINE'));
-assert.equal(entities.filter((e) => e === 'POLYLINE').length, 2);
-assert.equal(entities.filter((e) => e === 'VERTEX').length, 7);
-assert.equal(entities.filter((e) => e === 'SEQEND').length, 2);
+// R2000, the oldest DXF with a line weight: one LWPOLYLINE per outline, each with its own handle and the thin pen.
+assert.ok(dxf.includes('$ACADVER\r\n1\r\nAC1015'));
+assert.equal(entities.filter((e) => e === 'LWPOLYLINE').length, 2);
+assert.ok(!entities.includes('POLYLINE'));
+assert.equal(pairs.filter(([code, value]) => code === '100' && value === 'AcDbPolyline').length, 2);
+assert.equal(dxf.split('AcDbEntity\r\n8\r\nENGRAVE\r\n62\r\n5\r\n370\r\n5\r\n').length, 2);
 assert.equal(entities.at(-1), 'EOF');
-// The linetype the layers name is defined, and millimetres are declared.
-assert.ok(dxf.includes('LTYPE\r\n2\r\nCONTINUOUS'));
+// No handle is used twice, and the next free one is past them all.
+const [seed, ...handles] = pairs.filter(([code]) => code === '5' || code === '105').map(([, value]) => parseInt(value, 16));
+assert.equal(new Set(handles).size, handles.length);
+assert.ok(seed > Math.max(...handles));
+// Millimetres are declared.
 assert.ok(dxf.includes('$INSUNITS\r\n70\r\n4'));
 // Engraving is written before the cut, in the order handed over.
-assert.ok(dxf.indexOf('POLYLINE\r\n8\r\nENGRAVE') < dxf.indexOf('POLYLINE\r\n8\r\nCUT'));
+assert.ok(dxf.indexOf('AcDbEntity\r\n8\r\nENGRAVE') < dxf.indexOf('AcDbEntity\r\n8\r\nCUT'));
 // Numbers are plain decimals, and the extents are the drawing's own.
-assert.ok(pairs.filter(([code]) => code === '10' || code === '20').every(([, value]) => /^-?\d+\.\d{4}$/.test(value)));
+const drawn = pairs.slice(pairs.findIndex(([code, value]) => code === '2' && value === 'ENTITIES'), pairs.findIndex(([code, value]) => code === '2' && value === 'OBJECTS'));
+assert.ok(drawn.filter(([code]) => code === '10' || code === '20').every(([, value]) => /^-?\d+\.\d{4}$/.test(value)));
 assert.ok(dxf.includes('$EXTMAX\r\n10\r\n10.0000\r\n20\r\n10.0000'));
 
 console.log('dxf export: ok');
