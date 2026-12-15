@@ -5,6 +5,8 @@
  */
 import assert from 'node:assert/strict';
 import { buildDxf } from '../lib/dxf-writer';
+import { orderForTravel, windByNesting } from '../lib/laser-outlines';
+import { signedArea } from '../lib/pendant-geometry';
 import { flattenPath, simplifyPolyline } from '../lib/svg-path-flatten';
 
 // A circle of radius 45 flattened to 0.01: every flat stays that close to it, and it takes more than the fixed 64.
@@ -22,6 +24,14 @@ assert.equal(flattenPath('M0 0 C1 0 2 0 3 0', 0.01)[0].length, 2);
 // Simplifying drops a repeated point and the middle of a straight run, and keeps a corner and both ends.
 const square = [{ x: 0, y: 0 }, { x: 5, y: 0 }, { x: 5, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }, { x: 0, y: 0 }];
 assert.deepEqual(simplifyPolyline(square, 0.001), [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }, { x: 0, y: 0 }]);
+
+// A ring with an island in its hole, all handed over clockwise: outer and island come back anticlockwise, the hole clockwise.
+const box = (min: number, max: number) => [{ x: min, y: min }, { x: min, y: max }, { x: max, y: max }, { x: max, y: min }];
+assert.deepEqual(windByNesting([box(4, 6), box(0, 10), box(2, 8)]).map((o) => Math.sign(signedArea(o))), [1, 1, -1]);
+// Travel: from the origin the near square comes first, and the far one is entered at its corner nearest to where that ended.
+const [near, far] = orderForTravel([box(20, 21), box(1, 2)]);
+assert.deepEqual([near[0], far[0]], [{ x: 1, y: 1 }, { x: 20, y: 20 }]);
+assert.equal(far.length, 4);
 
 const dxf = buildDxf([
   { layer: 'ENGRAVE', closed: true, points: [{ x: 1, y: 1 }, { x: 2, y: 1 }, { x: 2, y: 2.00000004 }] },

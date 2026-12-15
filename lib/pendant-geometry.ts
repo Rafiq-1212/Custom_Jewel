@@ -81,7 +81,7 @@ export function signedArea(points: Point[]): number {
 }
 
 /** Returns `points` wound so that its signed area has the requested sign. */
-function windTo(points: Point[], positive: boolean): Point[] {
+export function windTo(points: Point[], positive: boolean): Point[] {
   return signedArea(points) >= 0 === positive ? points : [...points].reverse();
 }
 
@@ -220,7 +220,7 @@ function circlePoints(c: Disc, segments = 64): Point[] {
   });
 }
 
-function insidePolygon(p: Point, polygon: Point[]): boolean {
+export function insidePolygon(p: Point, polygon: Point[]): boolean {
   let inside = false;
   for (let i = 0, n = polygon.length; i < n; i++) {
     const a = polygon[i];

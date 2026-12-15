@@ -37,7 +37,7 @@
  *        |
  *        v
  *   flatten every curve to closed outlines in real-world millimetres,
- *   made ready for a laser (see `laserOutlines`), engraving first and
+ *   made ready for a laser (lib/laser-outlines.ts), engraving first and
  *   the cut last                                                      (deliverable 2: DXF)
  *   the same outlines as Rhino curves on CUT/ENGRAVE layers           (deliverable 4: 3DM)
  */
@@ -45,6 +45,7 @@
 import sharp from 'sharp';
 import { trace as potraceTrace, type PotraceOptions } from 'potrace';
 import { buildDxf, type DxfPolylineSpec } from './dxf-writer';
+import { laserOutlines, orderForTravel, windByNesting } from './laser-outlines';
 import { PENDANT_MATERIALS, type MaterialId } from './materials';
 import {
   placeArtwork,
@@ -56,7 +57,7 @@ import {
 } from './pendant-geometry';
 import { PENDANT_VIEWBOX, type PendantTransform, type ShapeId } from './pendant-shapes';
 import { buildRhino3dm } from './rhino-export';
-import { flattenPath, simplifyPolyline, type Point } from './svg-path-flatten';
+import { flattenPath, type Point } from './svg-path-flatten';
 
 if (typeof window !== 'undefined') {
   throw new Error('lib/laser-export.ts was imported into a browser bundle. This module is server-only.');
@@ -273,24 +274,6 @@ function tracePath(png: Buffer): Promise<string> {
   });
 }
 
-/**
- * Flattened outlines made ready for a laser: simplified to `simplifyMm`,
- * without the repeated last point a closed path is flattened with (a closed
- * outline joins itself; the repeat is a zero-length move), and without any
- * outline of fewer than three points or under `minAreaMm2`.
- */
-function laserOutlines(lines: Point[][], simplifyMm: number, minAreaMm2 = 0): Point[][] {
-  const outlines: Point[][] = [];
-  for (const line of lines) {
-    const points = simplifyPolyline(line, simplifyMm);
-    const first = points[0];
-    const last = points[points.length - 1];
-    if (points.length > 1 && Math.hypot(first.x - last.x, first.y - last.y) < 1e-6) points.pop();
-    if (points.length >= 3 && Math.abs(signedArea(points)) >= minAreaMm2) outlines.push(points);
-  }
-  return outlines;
-}
-
 export interface LaserExportInput {
   /** The masterSketch data URL — the one and only AI output, unchanged. */
   sketch: string;
@@ -375,18 +358,24 @@ export async function buildLaserExportAssets(input: LaserExportInput): Promise<L
   // The cut line, smallest outline first: the hanging hole and a frame's
   // windows are cut while the plate is still held by the sheet, and the
   // outer edge, which frees the pendant, comes last.
-  const cutOutlines = laserOutlines(
-    flattenPath(geometry.outerPath, CURVE_TOLERANCE_MM / mmPerUnit).map((line) => line.map(scalePoint)),
-    CUT_SIMPLIFY_MM,
+  const cutOutlines = windByNesting(
+    laserOutlines(
+      flattenPath(geometry.outerPath, CURVE_TOLERANCE_MM / mmPerUnit).map((line) => line.map(scalePoint)),
+      CUT_SIMPLIFY_MM,
+    ),
   ).sort((a, b) => Math.abs(signedArea(a)) - Math.abs(signedArea(b)));
 
   const mmPerRasterPx = mmPerUnit * unitsPerRasterPx;
-  const engravingOutlines = laserOutlines(
-    flattenPath(tracedD, CURVE_TOLERANCE_MM / mmPerRasterPx).map((line) =>
-      line.map((p) => scalePoint({ x: p.x * unitsPerRasterPx, y: p.y * unitsPerRasterPx })),
+  const engravingOutlines = orderForTravel(
+    windByNesting(
+      laserOutlines(
+        flattenPath(tracedD, CURVE_TOLERANCE_MM / mmPerRasterPx).map((line) =>
+          line.map((p) => scalePoint({ x: p.x * unitsPerRasterPx, y: p.y * unitsPerRasterPx })),
+        ),
+        ENGRAVE_SIMPLIFY_MM,
+        MIN_ENGRAVE_AREA_MM2,
+      ),
     ),
-    ENGRAVE_SIMPLIFY_MM,
-    MIN_ENGRAVE_AREA_MM2,
   );
 
   // Engraving before cutting: laser software that runs a file in the order
