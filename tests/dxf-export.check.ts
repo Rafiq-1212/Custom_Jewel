@@ -40,7 +40,7 @@ const etch = (on: (x: number, y: number) => boolean) =>
     Uint8Array.from({ length: SIDE * SIDE }, (_, i) => (on(i % SIDE, Math.floor(i / SIDE)) ? 1 : 0)),
     SIDE,
     SIDE,
-    { solidWidth: 10, crowded: 4, spacing: 6, shading: 4.5, minLength: 6, tolerance: 0.2 },
+    { spot: 4, spacing: 6, minLength: 6, tolerance: 0.2 },
   );
 const inside = (v: number) => v > 20 && v < 140;
 const lengthOf = (points: Array<{ x: number; y: number }>) =>
@@ -56,20 +56,24 @@ for (const slant of [0, 0.4, 1]) {
 assert.equal(etch((x, y) => (inside(x) && Math.abs(y - 80) <= 1) || (inside(y) && Math.abs(x - 80) <= 1)).length, 2);
 const ring = etch((x, y) => Math.abs(Math.hypot(x - 80, y - 80) - 50) <= 1.5);
 assert.deepEqual(ring.map((l) => l.closed), [true]);
-// A dot too small to shade is one little ring inside it.
-const dot = etch((x, y) => Math.hypot(x - 80, y - 80) < 7);
-assert.deepEqual(dot.map((l) => l.closed), [true]);
-assert.ok(dot[0].points.every((p) => Math.hypot(p.x - 80.5, p.y - 80.5) < 6));
-// A solid is shaded with lines that stay inside it, apart from each other, and leave no bare patch.
-const shading = etch((x, y) => inside(x) && inside(y));
-const dots = shading.map(({ points }) => points.slice(1).flatMap((p, i) => {
-  const n = Math.ceil(Math.hypot(p.x - points[i].x, p.y - points[i].y));
-  return Array.from({ length: n + 1 }, (_, k) => ({ x: points[i].x + ((p.x - points[i].x) * k) / n, y: points[i].y + ((p.y - points[i].y) * k) / n }));
-}));
-assert.ok(shading.length > 10 && dots.flat().every((p) => p.x > 20 && p.x < 141 && p.y > 20 && p.y < 141));
-const gapTo = (p: { x: number; y: number }, others: typeof dots) => Math.min(...others.flat().map((q) => Math.hypot(p.x - q.x, p.y - q.y)));
-assert.ok(dots.every((line, i) => line.every((p) => gapTo(p, dots.filter((_, j) => j !== i)) > 2)));
-for (let y = 25; y < 136; y += 10) for (let x = 25; x < 136; x += 10) assert.ok(gapTo({ x, y }, dots) < 6, `bare at ${x},${y}`);
+// Ink wider than a stroke keeps its shape: rings, the outer one half a spot (2) inside the edge, and none outside it.
+const dot = etch((x, y) => Math.hypot(x - 80, y - 80) < 9);
+assert.ok(dot.length >= 2 && dot.every((l) => l.closed));
+assert.ok(dot[0].points.every((p) => Math.abs(Math.hypot(p.x - 80.5, p.y - 80.5) - 7) < 1));
+// A solid patch is burnt all over and only inside: every point of it within half a spot of a line, every line half a spot in.
+const fill = etch((x, y) => inside(x) && inside(y));
+const dots = fill.map(({ points }) => [...points, points[0]].slice(1).flatMap((p, i) => {
+  const q = points[i];
+  const n = Math.ceil(Math.hypot(p.x - q.x, p.y - q.y));
+  return Array.from({ length: n + 1 }, (_, k) => ({ x: q.x + ((p.x - q.x) * k) / n, y: q.y + ((p.y - q.y) * k) / n }));
+})).flat();
+assert.ok(fill.every((l) => l.closed) && dots.every((p) => p.x > 22.5 && p.x < 138.5 && p.y > 22.5 && p.y < 138.5));
+const gapTo = (p: { x: number; y: number }) => Math.min(...dots.map((q) => Math.hypot(p.x - q.x, p.y - q.y)));
+// (Bar the very corners, which a round spot cannot reach without burning past the edge.)
+const nearEdge = (v: number) => v < 26 || v > 135;
+for (let y = 21.5; y < 140; y += 3) {
+  for (let x = 21.5; x < 140; x += 3) if (!(nearEdge(x) && nearEdge(y))) assert.ok(gapTo({ x, y }) <= 2.5, `bare at ${x},${y}`);
+}
 assert.deepEqual(etch(() => false), []);
 
 const dxf = buildDxf([

@@ -8,20 +8,21 @@
  * line down its middle, and its width on the metal is the laser's own: the
  * finest the machine can make.
  *
- *   strokes   thinned to one pixel and followed, straight on through
+ *   strokes   ink no wider than about a spot and a half is thinned to the
+ *             one line down its middle, followed straight on through
  *             crossings so that the beam starts and stops as little as it can
  *   crowding  where lines run side by side closer than `spacing`, the shorter
  *             is left out: burnt, the two would be one thick line
- *   shading   ink too wide to be a stroke, or strokes too crowded to be told
- *             apart (hair, a beard, an eye, a solid black), is shaded the way
- *             an engraver would: fine lines an even distance apart that run
- *             the way the strands do, and stop where the drawing is white
+ *   fill      anything wider (a pupil, an eyebrow, the black of hair) keeps
+ *             its own shape: rings follow its edge inward, the first half a
+ *             spot inside it so that the burn stops where the ink does, and
+ *             the rest close enough together to burn it solid
  *
  * Arithmetic on pixels; no model is asked anything. Everything is in pixels
  * of the mask handed in, Y down.
  */
 
-import { roundClose, roundDilate, roundErode, squaredDistanceTo } from './distance-transform';
+import { roundDilate, roundErode, squaredDistanceTo } from './distance-transform';
 import { simplifyPolyline, type Point } from './svg-path-flatten';
 
 export interface EtchLine {
@@ -30,27 +31,23 @@ export interface EtchLine {
 }
 
 export interface EtchOptions {
-  /** Ink wider than this is shaded; anything finer is a stroke. */
-  solidWidth: number;
-  /** Strokes with less white than this between them are shaded as one. */
-  crowded: number;
+  /** How wide a line the laser burns. */
+  spot: number;
   /** The least distance between two strokes running side by side. */
   spacing: number;
-  /** Distance between the lines of shading. */
-  shading: number;
   /** Lines shorter than this are left out, or drawn out to it if they are a dot of their own. */
   minLength: number;
   /** How far a line may be moved by dropping points from it. */
   tolerance: number;
 }
 
+/** The rings filling a wide patch are this many spots apart: close enough that no bare speck is left between them. */
+const RING_STEP = 0.75;
 /** Two lines meeting at a crossing are one if they turn by less than this. */
 const STRAIGHT_ON = (50 * Math.PI) / 180;
 /** How far back along a line its direction is read, and each way its points are averaged. */
 const DIRECTION_PX = 8;
 const SMOOTH_PX = 4;
-/** A line of shading carries on over a nick of white this long; a longer one is a highlight, and ends it. */
-const NICK_PX = 2;
 
 /** Thins `mask` to lines one pixel wide, keeping what is joined joined (Zhang & Suen). */
 function thin(mask: Uint8Array, w: number, h: number): Uint8Array {
@@ -258,137 +255,62 @@ function smooth(points: Point[], closed: boolean): Point[] {
   });
 }
 
-/** `field` averaged over a square of `radius` each way, in place. */
-function blur(field: Float32Array, w: number, h: number, radius: number): void {
-  const run = new Float32Array(Math.max(w, h));
-  const along = (start: number, stride: number, n: number) => {
-    let sum = 0;
-    for (let i = 0; i < Math.min(radius, n); i++) sum += field[start + i * stride];
-    for (let i = 0; i < n; i++) {
-      if (i + radius < n) sum += field[start + (i + radius) * stride];
-      if (i - radius - 1 >= 0) sum -= field[start + (i - radius - 1) * stride];
-      run[i] = sum / (2 * radius + 1);
-    }
-    for (let i = 0; i < n; i++) field[start + i * stride] = run[i];
-  };
-  for (let y = 0; y < h; y++) along(y * w, 1, w);
-  for (let x = 0; x < w; x++) along(x, w, h);
-}
-
 /**
- * Lines `gap` apart over the ink inside `area`, running the way the strokes
- * there do: evenly spaced streamlines (Jobard & Lefer), each one seeding its
- * neighbours either side.
+ * The closed lines along which `field` equals `level` (marching squares), each
+ * point placed between two pixels by how far each is from the level. Outside
+ * the picture counts as below every level, so every line closes.
  */
-function shade(ink: Uint8Array, area: Uint8Array, depth: Float32Array, w: number, h: number, gap: number, shortest: number): Point[][] {
-  // Which way the strokes run: across the steepest change from ink to white,
-  // read close by, and from further off where close by is all black.
-  const soft = Float32Array.from(ink);
-  blur(soft, w, h, 1);
-  const xx = new Float32Array(w * h);
-  const yy = new Float32Array(w * h);
-  const xy = new Float32Array(w * h);
-  for (let i = w + 1; i < w * h - w - 1; i++) {
-    const gx = soft[i + 1] - soft[i - 1];
-    const gy = soft[i + w] - soft[i - w];
-    xx[i] = gx * gx;
-    yy[i] = gy * gy;
-    xy[i] = gx * gy;
-  }
-  const near = Math.max(2, Math.round(gap));
-  for (const field of [xx, yy, xy]) {
-    blur(field, w, h, near);
-    const far = field.slice();
-    blur(far, w, h, near * 4);
-    for (let i = 0; i < field.length; i++) field[i] += far[i] * 0.1;
-  }
-
-  const taken = new Uint8Array(w * h); // 1: too near a line to start another; 2: too near to carry on
-  const discOf = (r: number) => {
-    const offsets: number[] = [];
-    const n = Math.ceil(r);
-    for (let y = -n; y <= n; y++) for (let x = -n; x <= n; x++) if (x * x + y * y < r * r) offsets.push(y * w + x);
-    return offsets;
-  };
-  const start = discOf(gap * 0.9);
-  const stop = discOf(gap * 0.65);
-  const pixelAt = (x: number, y: number) => (x < 1 || y < 1 || x >= w - 1 || y >= h - 1 ? -1 : Math.floor(y) * w + Math.floor(x));
-  const visited = new Int32Array(w * h);
-  let turn = 0;
-  const follow = (from: Point, sign: number): Point[] => {
-    const path: Point[] = [];
-    let { x, y } = from;
-    let dx = 0;
-    let dy = 0;
-    let white = 0;
-    const end = () => path.slice(0, path.length - white);
-    for (;;) {
-      const i = pixelAt(x, y);
-      const angle = 0.5 * Math.atan2(2 * xy[i], xx[i] - yy[i]) + Math.PI / 2;
-      let nx = Math.cos(angle);
-      let ny = Math.sin(angle);
-      if (path.length === 0 ? sign < 0 : nx * dx + ny * dy < 0) {
-        nx = -nx;
-        ny = -ny;
+function isolines(field: Float32Array, w: number, h: number, level: number): Point[][] {
+  const value = (x: number, y: number) => (x < 0 || y < 0 || x >= w || y >= h ? -Infinity : field[y * w + x]);
+  const edgeId = (x: number, y: number, upright: 0 | 1) => ((y + 1) * (w + 2) + x + 1) * 2 + upright;
+  const next = new Map<number, number>();
+  const at = new Map<number, Point>();
+  for (let y = -1; y < h; y++) {
+    for (let x = -1; x < w; x++) {
+      // Most cells are all above or all below: skip them before building anything.
+      const above = +(value(x, y) > level) + +(value(x + 1, y) > level) + +(value(x + 1, y + 1) > level) + +(value(x, y + 1) > level);
+      if (above === 0 || above === 4) continue;
+      // Round the four pixel centres of the cell clockwise; note where each side crosses the level.
+      const corners: Array<[number, number]> = [[x, y], [x + 1, y], [x + 1, y + 1], [x, y + 1]];
+      const sides = [edgeId(x, y, 0), edgeId(x + 1, y, 1), edgeId(x, y + 1, 0), edgeId(x, y, 1)];
+      const values = corners.map(([cx, cy]) => value(cx, cy));
+      const crossings: Array<{ id: number; enters: boolean }> = [];
+      for (let k = 0; k < 4; k++) {
+        const [p, q] = [values[k], values[(k + 1) % 4]];
+        if (p > level === q > level) continue;
+        const id = sides[k];
+        if (!at.has(id)) {
+          const t = p === -Infinity ? 0 : q === -Infinity ? 1 : (level - p) / (q - p);
+          const [a, b] = [corners[k], corners[(k + 1) % 4]];
+          at.set(id, { x: a[0] + 0.5 + t * (b[0] - a[0]), y: a[1] + 0.5 + t * (b[1] - a[1]) });
+        }
+        crossings.push({ id, enters: q > level });
       }
-      // A turn this sharp is the direction being lost, not a strand bending.
-      if (path.length > 0 && nx * dx + ny * dy < 0.7) return end();
-      dx = nx;
-      dy = ny;
-      x += dx;
-      y += dy;
-      const j = pixelAt(x, y);
-      if (j < 0 || !area[j] || taken[j] === 2) return end();
-      white = ink[j] ? 0 : white + 1;
-      if (white > NICK_PX) return end();
-      if (j !== i) {
-        if (visited[j] === turn) return end(); // back round on itself
-        visited[j] = turn;
-      }
-      path.push({ x, y });
+      if (!crossings.length) continue;
+      while (!crossings[0].enters) crossings.push(crossings.shift() as { id: number; enters: boolean });
+      const [c0, c1, c2, c3] = crossings.map((c) => c.id);
+      if (crossings.length === 2) next.set(c0, c1);
+      // Two corners above and two below, diagonally: the middle of the cell decides which pairs join.
+      else if (values.reduce((sum, v) => sum + v, 0) / 4 > level) next.set(c0, c3).set(c2, c1);
+      else next.set(c0, c1).set(c2, c3);
     }
-  };
-
+  }
   const lines: Point[][] = [];
-  const queue: Point[] = [];
-  const draw = (seed: Point) => {
-    const i = pixelAt(seed.x, seed.y);
-    if (i < 0 || !ink[i] || !area[i] || taken[i]) return;
-    turn++;
-    visited[i] = turn;
-    const ahead = follow(seed, 1);
-    const line = [...follow(seed, -1).reverse(), seed, ...ahead];
-    if (line.length < shortest) return;
+  for (const start of next.keys()) {
+    if (!at.has(start)) continue;
+    const line: Point[] = [];
+    for (let id: number | undefined = start; id !== undefined && at.has(id); id = next.get(id)) {
+      line.push(at.get(id) as Point);
+      at.delete(id);
+    }
     lines.push(line);
-    for (const [offsets, mark] of [[start, 1], [stop, 2]] as const) {
-      for (const p of line) {
-        const at = pixelAt(p.x, p.y);
-        for (const d of offsets) if (at + d >= 0 && at + d < taken.length && taken[at + d] < mark) taken[at + d] = mark;
-      }
-    }
-    for (let k = 2; k < line.length - 2; k += 3) {
-      const dx = line[k + 2].x - line[k - 2].x;
-      const dy = line[k + 2].y - line[k - 2].y;
-      const length = Math.hypot(dx, dy) || 1;
-      for (const side of [gap, -gap]) queue.push({ x: line[k].x - (dy / length) * side, y: line[k].y + (dx / length) * side });
-    }
-  };
-  // Seeded from the middle of the strands outward, so that a line runs down a strand and not along its edge.
-  const seeds: number[] = [];
-  for (let i = 0; i < ink.length; i++) if (ink[i] && area[i]) seeds.push(i);
-  const rank = (i: number) => Math.min(depth[i], (gap * gap) / 4);
-  seeds.sort((a, b) => rank(b) - rank(a) || a - b);
-  for (const i of seeds) {
-    draw({ x: (i % w) + 0.5, y: Math.floor(i / w) + 0.5 });
-    for (let q = 0; q < queue.length; q++) draw(queue[q]);
-    queue.length = 0;
   }
   return lines;
 }
 
 /** Every line through `ink` a laser should follow (1 = ink). */
 export function etchLines(ink: Uint8Array, w: number, h: number, options: EtchOptions): EtchLine[] {
-  const { solidWidth, crowded, spacing, shading, minLength, tolerance } = options;
+  const { spot, spacing, minLength, tolerance } = options;
   const toPoints = (pixels: number[]): Point[] => pixels.map((i) => ({ x: (i % w) + 0.5, y: Math.floor(i / w) + 0.5 }));
   const lines: EtchLine[] = [];
   const add = (points: Point[], closed: boolean) => {
@@ -397,25 +319,24 @@ export function etchLines(ink: Uint8Array, w: number, h: number, options: EtchOp
     else lines.push({ points: simplifyPolyline([...even, even[0]], tolerance).slice(0, -1), closed });
   };
 
-  const solid = roundDilate(roundErode(roundClose(ink, w, h, crowded / 2), w, h, solidWidth / 2), w, h, solidWidth / 2);
-  // A small mark of its own, such as a bindi, has no room for shading: it is drawn as a dot or a stroke.
-  const seen = new Uint8Array(w * h);
-  for (let i = 0; i < ink.length; i++) {
-    if (!ink[i] || seen[i]) continue;
-    const mark = [i];
-    let [left, right, bottom] = [i % w, i % w, 0];
-    seen[i] = 1;
-    for (let k = 0; k < mark.length; k++) {
-      const x = mark[k] % w;
-      const y = Math.floor(mark[k] / w);
-      [left, right, bottom] = [Math.min(left, x), Math.max(right, x), Math.max(bottom, y)];
-      for (const j of [x > 0 ? mark[k] - 1 : -1, x < w - 1 ? mark[k] + 1 : -1, mark[k] - w, mark[k] + w]) {
-        if (!ink[j] || seen[j]) continue;
-        seen[j] = 1;
-        mark.push(j);
-      }
+  // A line half a spot in from the edge of the ink burns right up to it and no further.
+  const edge = spot / 2;
+  const step = spot * RING_STEP;
+  // Ink with room for a ring and some to spare is filled, if it is part of a
+  // patch wider still: hair, an eyebrow, a pupil, a bindi. A line that is
+  // only now and then that wide (a jaw, a lid) stays one line all along.
+  const open = (radius: number) => roundDilate(roundErode(ink, w, h, radius), w, h, radius);
+  const loose = open(edge + step / 2);
+  const solid = open(edge + 1.5 * step);
+  const grow: number[] = [];
+  for (let i = 0; i < solid.length; i++) if (solid[i]) grow.push(i);
+  while (grow.length) {
+    const i = grow.pop() as number;
+    for (const j of [i - 1, i + 1, i - w, i + w]) {
+      if (j < 0 || j >= solid.length || solid[j] || !loose[j]) continue;
+      solid[j] = 1;
+      grow.push(j);
     }
-    if (Math.max(right - left, bottom - Math.floor(i / w)) < solidWidth * 2) for (const j of mark) solid[j] = 0;
   }
   const depth = squaredDistanceTo(ink, w, h, 0); // squared distance to the edge of the ink
 
@@ -443,6 +364,14 @@ export function etchLines(ink: Uint8Array, w: number, h: number, options: EtchOp
     if (pixels.length < minLength) {
       const i = pixels[pixels.length >> 1];
       const alone = ends.every((e) => e < 0) && !touchesSolid(pixels[0]) && !touchesSolid(pixels[pixels.length - 1]);
+      // A short piece running into a filled patch joins the two: without it the line has a gap.
+      if (touchesSolid(pixels[0]) || touchesSolid(pixels[pixels.length - 1])) {
+        if (!claimed[i]) {
+          add(toPoints(pixels), false);
+          claim(pixels);
+        }
+        continue;
+      }
       // A dot drawn on purpose is wider than a stray pixel or two.
       if (!alone || depth[i] < 4 || claimed[i]) continue;
       const [c] = toPoints([i]);
@@ -479,6 +408,16 @@ export function etchLines(ink: Uint8Array, w: number, h: number, options: EtchOp
     }
   }
 
-  for (const line of shade(ink, solid, depth, w, h, shading, minLength * 0.75)) add(line, false);
+  // Fill.
+  const inside = squaredDistanceTo(solid, w, h, 0);
+  const field = Float32Array.from(inside, (d, i) => (solid[i] ? Math.sqrt(d) - 0.5 : -0.5));
+  for (let level = edge; ; level += step) {
+    const rings = isolines(field, w, h, level);
+    if (!rings.length) break;
+    for (const ring of rings) {
+      const even = simplifyPolyline([...ring, ring[0]], tolerance).slice(0, -1);
+      lines.push({ points: even.length >= 3 ? even : ring, closed: true });
+    }
+  }
   return lines;
 }

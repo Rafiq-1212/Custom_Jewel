@@ -8,8 +8,9 @@
  *
  * The DXF is the cut layout as vectors in millimetres, Y-up, which is what
  * the workshop's laser software reads: the CUT perimeter as closed outlines,
- * and the ENGRAVE artwork as fine single lines, each followed once
- * (lib/etch-lines.ts). The SVG and PNG keep the artwork as filled shapes, the
+ * and the ENGRAVE artwork as lines each followed once: a pen stroke as one
+ * fine line, wide ink (hair, an eyebrow) as rings close enough to burn it
+ * solid in its own shape (lib/etch-lines.ts). The SVG and PNG keep the artwork as filled shapes, the
  * way it looks on screen. The artwork goes in as it is handed to
  * this module; the one alteration made for production, taking the fine
  * shading off faces, happens before it gets here (lib/face-clean.ts, called
@@ -84,17 +85,14 @@ const DEFAULT_WIDTH_MM = 25;
 const CURVE_TOLERANCE_MM = 0.002;
 /** The cut line is only tidied: repeated points and the middle of a dead-straight run. */
 const CUT_SIMPLIFY_MM = 0.0005;
-/** Ink wider than this is shaded with fine lines; anything finer is a stroke and becomes one line. */
-const SOLID_WIDTH_MM = 0.1;
+/**
+ * How wide a line the laser burns. Wide ink (hair, an eyebrow, a pupil) is
+ * filled in its own shape, with the beam kept half of this inside the edge;
+ * a pen stroke becomes one line. Set it to the workshop's spot.
+ */
+const SPOT_MM = 0.04;
 /** Two strokes side by side are never closer than this: a spot's width of burn and as much bare metal between. */
 const LINE_SPACING_MM = 0.06;
-/** Strokes with less white than this between them (hair, a beard) are shaded as one. */
-const CROWDED_MM = 0.04;
-/**
- * The lines of shading are this far apart: wider than a 0.05 mm spot, so that
- * each one stays a line of its own. At 0.045 hair closed into a solid patch.
- */
-const SHADING_SPACING_MM = 0.065;
 /** A line shorter than this is a stop, a dot and a start, and is left out. */
 const MIN_LINE_MM = 0.06;
 
@@ -379,10 +377,8 @@ export async function buildLaserExportAssets(input: LaserExportInput): Promise<L
   const px = (mm: number) => (mm / mmPerUnit) * RASTER_SCALE;
   const engravingLines = orderForTravel(
     etchLines(ink, info.width, info.height, {
-      solidWidth: px(SOLID_WIDTH_MM),
+      spot: px(SPOT_MM),
       spacing: px(LINE_SPACING_MM),
-      crowded: px(CROWDED_MM),
-      shading: px(SHADING_SPACING_MM),
       minLength: px(MIN_LINE_MM),
       tolerance: px(CURVE_TOLERANCE_MM),
     }).map(({ points, closed }) => ({

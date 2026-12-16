@@ -16,7 +16,7 @@
  *
  * What a file holds, in millimetres, on two layers, so each operation can be
  * given its own power and speed in the laser software: ENGRAVE (blue), the
- * artwork as single lines to be followed once and not filled, and CUT (red),
+ * artwork as lines to be followed once and not filled, and CUT (red),
  * the closed outlines of the pendant's edge and holes. They are written in
  * the order they should run: see `buildLaserExportAssets` in
  * lib/laser-export.ts, which also turns the pendant's 100 x 116 viewBox into

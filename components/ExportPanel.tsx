@@ -114,7 +114,8 @@ export function ExportPanel({
     <div className="flex flex-col gap-3">
       <p className="text-xs text-slate-500">
         Files for making the pendant, measured in millimetres. The DXF is the file for the laser. The blue lines (ENGRAVE
-        layer) are the engraving: fine single lines, so set the laser to follow each line once and not to fill. The red line (CUT
+        layer) are the engraving: one fine line per pen stroke, and rings close together where the drawing is solid black, so set
+        the laser to follow each line once and not to fill. The red line (CUT
         layer) is where the metal gets cut, and comes last. The 3DM has the same lines for Rhino. The SVG and PNG are the engraving as a
         solid black picture. The fine shading on faces is left out of these files, and the shading on clothes is opened up, so neither
         engraves as a dark patch.
