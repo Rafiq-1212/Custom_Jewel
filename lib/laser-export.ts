@@ -6,9 +6,11 @@
  * once per "Prepare files" click, on demand, using exactly the shape +
  * transform the customer is currently looking at in the live preview.
  *
- * The DXF is the cut layout as vectors: the CUT perimeter and the ENGRAVE
- * artwork as closed polylines in millimetres, Y-up, which is what the
- * workshop's laser software reads. The artwork goes in as it is handed to
+ * The DXF is the cut layout as vectors in millimetres, Y-up, which is what
+ * the workshop's laser software reads: the CUT perimeter as closed outlines,
+ * and the ENGRAVE artwork as fine single lines, each followed once
+ * (lib/etch-lines.ts). The SVG and PNG keep the artwork as filled shapes, the
+ * way it looks on screen. The artwork goes in as it is handed to
  * this module; the one alteration made for production, taking the fine
  * shading off faces, happens before it gets here (lib/face-clean.ts, called
  * from the route). The Rhino .3dm carries the very same polylines on the
@@ -36,15 +38,16 @@
  *                    + traced engraving path                          (deliverable 1: SVG)
  *        |
  *        v
- *   flatten every curve to closed outlines in real-world millimetres,
- *   made ready for a laser (lib/laser-outlines.ts), engraving first and
- *   the cut last                                                      (deliverable 2: DXF)
- *   the same outlines as Rhino curves on CUT/ENGRAVE layers           (deliverable 4: 3DM)
+ *   the ink of [A] as single lines (lib/etch-lines.ts) and the cut as
+ *   closed outlines, in real-world millimetres and the order a laser
+ *   should run them (lib/laser-outlines.ts): engraving first, cut last  (deliverable 2: DXF)
+ *   the same lines as Rhino curves on CUT/ENGRAVE layers           (deliverable 4: 3DM)
  */
 
 import sharp from 'sharp';
 import { trace as potraceTrace, type PotraceOptions } from 'potrace';
 import { buildDxf, type DxfPolylineSpec } from './dxf-writer';
+import { etchLines } from './etch-lines';
 import { laserOutlines, orderForTravel, windByNesting } from './laser-outlines';
 import { PENDANT_MATERIALS, type MaterialId } from './materials';
 import {
@@ -73,35 +76,39 @@ export const RASTER_SCALE = 25;
 /** Default physical width of the exported pendant, in millimeters. */
 const DEFAULT_WIDTH_MM = 25;
 
-// What the laser is given, in millimetres. A laser's spot is 0.03 mm across
-// at its finest (a fibre laser on gold or silver) and nearer 0.1 mm on a CO2
-// machine, so all three sit well inside what any machine can show. They are
-// the numbers to turn if a workshop's machine wants a coarser or finer file.
-/** The furthest a flattened curve may sit from the true curve. */
+// What the laser is given, in millimetres. A laser's spot is 0.03 to 0.05 mm
+// across on a fibre machine, which is what gold and silver are etched with.
+// These are the numbers to turn if a workshop's machine wants a coarser or
+// finer file.
+/** The furthest a line may sit from where it was drawn. */
 const CURVE_TOLERANCE_MM = 0.002;
-/**
- * Engraving points nearer than this to the line through their neighbours are
- * left out. Traced at RASTER_SCALE, the artwork came out with a point every
- * 0.003 mm, a third of a million of them on one pendant: a 9 MB file that
- * laser software opens slowly and a controller stutters through.
- */
-const ENGRAVE_SIMPLIFY_MM = 0.003;
-/**
- * Engraved shapes smaller than this are left out: a 0.03 mm square, less
- * than one laser spot. Nearly half the shapes in a traced portrait are such
- * specks, and each one is a stop, a stray dot and a start.
- */
-const MIN_ENGRAVE_AREA_MM2 = 0.001;
 /** The cut line is only tidied: repeated points and the middle of a dead-straight run. */
 const CUT_SIMPLIFY_MM = 0.0005;
+/** Ink wider than this is shaded with fine lines; anything finer is a stroke and becomes one line. */
+const SOLID_WIDTH_MM = 0.1;
+/** Two strokes side by side are never closer than this: a spot's width of burn and as much bare metal between. */
+const LINE_SPACING_MM = 0.06;
+/** Strokes with less white than this between them (hair, a beard) are shaded as one. */
+const CROWDED_MM = 0.04;
+/**
+ * The lines of shading are this far apart: wider than a 0.05 mm spot, so that
+ * each one stays a line of its own. At 0.045 hair closed into a solid patch.
+ */
+const SHADING_SPACING_MM = 0.065;
+/** A line shorter than this is a stop, a dot and a start, and is left out. */
+const MIN_LINE_MM = 0.06;
+
+/**
+ * Darker than this is ink. The midpoint: at 180 every light-grey anti-aliased
+ * gap between two hatch lines counted as ink and the hatching filled in solid.
+ */
+const INK_THRESHOLD = 128;
 
 const POTRACE_OPTIONS: PotraceOptions = {
   blackOnWhite: true,
   turdSize: 4,
   optCurve: true,
-  // The midpoint. At 180 every light-grey anti-aliased gap between two hatch
-  // lines counted as ink and the hatching filled in solid.
-  threshold: 128,
+  threshold: INK_THRESHOLD,
 };
 
 function decodeDataUrl(dataUrl: string): { buffer: Buffer; mimeType: string } {
@@ -342,7 +349,7 @@ export async function buildLaserExportAssets(input: LaserExportInput): Promise<L
   </g>
 </svg>`;
 
-  // DXF and 3DM: everything reduced to closed outlines, in millimetres. A
+  // DXF and 3DM: everything reduced to plain lines, in millimetres. A
   // laser is given points, not curve mathematics, so each curve is cut into
   // as many straight pieces as keeps it within CURVE_TOLERANCE_MM.
   //
@@ -365,23 +372,29 @@ export async function buildLaserExportAssets(input: LaserExportInput): Promise<L
     ),
   ).sort((a, b) => Math.abs(signedArea(a)) - Math.abs(signedArea(b)));
 
-  const mmPerRasterPx = mmPerUnit * unitsPerRasterPx;
-  const engravingOutlines = orderForTravel(
-    windByNesting(
-      laserOutlines(
-        flattenPath(tracedD, CURVE_TOLERANCE_MM / mmPerRasterPx).map((line) =>
-          line.map((p) => scalePoint({ x: p.x * unitsPerRasterPx, y: p.y * unitsPerRasterPx })),
-        ),
-        ENGRAVE_SIMPLIFY_MM,
-        MIN_ENGRAVE_AREA_MM2,
-      ),
-    ),
+  // The engraving as single lines, each followed once (lib/etch-lines.ts).
+  const { data: grey, info } = await sharp(forTracing).greyscale().raw().toBuffer({ resolveWithObject: true });
+  const ink = new Uint8Array(info.width * info.height);
+  for (let i = 0; i < ink.length; i++) ink[i] = grey[i * info.channels] < INK_THRESHOLD ? 1 : 0;
+  const px = (mm: number) => (mm / mmPerUnit) * RASTER_SCALE;
+  const engravingLines = orderForTravel(
+    etchLines(ink, info.width, info.height, {
+      solidWidth: px(SOLID_WIDTH_MM),
+      spacing: px(LINE_SPACING_MM),
+      crowded: px(CROWDED_MM),
+      shading: px(SHADING_SPACING_MM),
+      minLength: px(MIN_LINE_MM),
+      tolerance: px(CURVE_TOLERANCE_MM),
+    }).map(({ points, closed }) => ({
+      points: points.map((p) => scalePoint({ x: p.x * unitsPerRasterPx, y: p.y * unitsPerRasterPx })),
+      closed,
+    })),
   );
 
   // Engraving before cutting: laser software that runs a file in the order
   // it is written must not free the pendant and then try to engrave it.
   const dxfPolylines: DxfPolylineSpec[] = [
-    ...engravingOutlines.map((points) => ({ points, layer: 'ENGRAVE' as const, closed: true })),
+    ...engravingLines.map((line) => ({ ...line, layer: 'ENGRAVE' as const })),
     ...cutOutlines.map((points) => ({ points, layer: 'CUT' as const, closed: true })),
   ];
 

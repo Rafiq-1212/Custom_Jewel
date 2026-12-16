@@ -84,8 +84,6 @@ export async function keepFiles(
   const { result } = made;
   const ref = designRef(folder) || 'pendant';
   const [zipFile, dxfFile, threeDmFile] = await Promise.all([
-    // As bytes: `archive` reads a string as a data URL.
-    archive(folder, `${ref}.dxf`, Buffer.from(result.dxf, 'utf8'), 'application/dxf', { latestOnly: true }),
     archive(
       folder,
       'production-files.zip',
@@ -98,6 +96,8 @@ export async function keepFiles(
       'application/zip',
       { latestOnly: true },
     ),
+    // As bytes: `archive` reads a string as a data URL.
+    archive(folder, `${ref}.dxf`, Buffer.from(result.dxf, 'utf8'), 'application/dxf', { latestOnly: true }),
     archive(folder, `${ref}.3dm`, result.threeDm, 'application/octet-stream', { latestOnly: true }),
   ]);
   await trackEvent({ kind: 'production_files', folder, detail, costUsd: made.costUsd, file: zipFile, ...who });

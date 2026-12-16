@@ -113,10 +113,11 @@ export function ExportPanel({
   return (
     <div className="flex flex-col gap-3">
       <p className="text-xs text-slate-500">
-        Files for making the pendant, measured in millimetres. The red line is where the metal gets cut and the filled
-        shapes are what gets engraved. The DXF shows them as thin blue outlines, not filled in: the laser software fills them. The fine shading on faces is left out of these files, and the shading on clothes is
-        opened up, so neither engraves as a dark patch. The DXF is the file for the laser software: it opens in millimetres, with the
-        engraving first on the ENGRAVE layer and the cut last on the CUT layer. The 3DM is for Rhino and the SVG for anything else; the PNG is the engraving on its own, as a picture.
+        Files for making the pendant, measured in millimetres. The DXF is the file for the laser. The blue lines (ENGRAVE
+        layer) are the engraving: fine single lines, so set the laser to follow each line once and not to fill. The red line (CUT
+        layer) is where the metal gets cut, and comes last. The 3DM has the same lines for Rhino. The SVG and PNG are the engraving as a
+        solid black picture. The fine shading on faces is left out of these files, and the shading on clothes is opened up, so neither
+        engraves as a dark patch.
       </p>
       {error && (
         <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700">

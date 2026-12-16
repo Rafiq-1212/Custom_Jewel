@@ -1,7 +1,7 @@
 /**
  * Rhino .3dm writer, via McNeel's own `rhino3dm` (openNURBS compiled to
  * WASM). It carries exactly the curves the DXF does (lib/laser-export.ts):
- * closed polylines on the Z=0 plane, in millimetres, Y-up, on two layers —
+ * polylines on the Z=0 plane, in millimetres, Y-up, on two layers —
  * CUT (red) for the outline and the ring's hole, ENGRAVE (black) for the
  * drawing — so the CAD operator can pick each operation as a whole. No
  * surfaces or depth: a 2D drawing has none to give, and extruding the cut

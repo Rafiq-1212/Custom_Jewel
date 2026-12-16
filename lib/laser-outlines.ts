@@ -1,26 +1,27 @@
 /**
- * Closed outlines made ready for a laser: which points are kept, which way
- * round each outline runs, and the order they are drawn in. Plain geometry in
- * millimetres, Y up; lib/laser-export.ts feeds it and writes the result out.
+ * Lines made ready for a laser: which points of the cut outlines are kept and
+ * which way round each runs, and the order the engraving is drawn in. Plain
+ * geometry in millimetres, Y up; lib/laser-export.ts feeds it and writes the
+ * result out.
  */
 
+import type { EtchLine } from './etch-lines';
 import { insidePolygon, signedArea, windTo } from './pendant-geometry';
 import { simplifyPolyline, type Point } from './svg-path-flatten';
 
 /**
  * Flattened outlines simplified to `simplifyMm`, without the repeated last
  * point a closed path is flattened with (a closed outline joins itself; the
- * repeat is a zero-length move), and without any outline of fewer than three
- * points or under `minAreaMm2`.
+ * repeat is a zero-length move), and without any of fewer than three points.
  */
-export function laserOutlines(lines: Point[][], simplifyMm: number, minAreaMm2 = 0): Point[][] {
+export function laserOutlines(lines: Point[][], simplifyMm: number): Point[][] {
   const outlines: Point[][] = [];
   for (const line of lines) {
     const points = simplifyPolyline(line, simplifyMm);
     const first = points[0];
     const last = points[points.length - 1];
     if (points.length > 1 && Math.hypot(first.x - last.x, first.y - last.y) < 1e-6) points.pop();
-    if (points.length >= 3 && Math.abs(signedArea(points)) >= minAreaMm2) outlines.push(points);
+    if (points.length >= 3) outlines.push(points);
   }
   return outlines;
 }
@@ -28,10 +29,8 @@ export function laserOutlines(lines: Point[][], simplifyMm: number, minAreaMm2 =
 /**
  * Each outline turned the way CAD and laser programs expect: an outer edge
  * anticlockwise, a hole in it clockwise, an island inside that hole
- * anticlockwise again. The tracer hands every outline over running the same
- * way, which only reads correctly to a program that fills by counting
- * crossings; one that goes by direction filled the holes in, and one that
- * offsets a path for the width of its beam had no way to tell inside from out.
+ * anticlockwise again. It is how a program that offsets the cut for the width
+ * of its beam tells the metal from the waste.
  */
 export function windByNesting(outlines: Point[][]): Point[][] {
   const areas = outlines.map((outline) => Math.abs(signedArea(outline)));
@@ -64,36 +63,37 @@ export function windByNesting(outlines: Point[][]): Point[][] {
 }
 
 /**
- * The outlines in an order that keeps the laser's idle travel short: always
- * the nearest one next, entered at its corner nearest to where the last one
- * ended. In the tracer's own order the head of a portrait crossed the pendant
- * between almost every pair of shapes, twice as far as it spent drawing.
+ * The lines in an order that keeps the laser's idle travel short: always the
+ * nearest one next, started from whichever end is nearer. In the order they
+ * were found the head crossed the pendant between almost every pair of them,
+ * further than it spent drawing.
  */
-export function orderForTravel(outlines: Point[][]): Point[][] {
+export function orderForTravel(lines: EtchLine[]): EtchLine[] {
   // ponytail: greedy nearest-next, not the shortest possible tour; a 2-opt pass would trim it further if a machine's time ever hangs on it.
-  const left = outlines.slice();
-  const ordered: Point[][] = [];
+  const left = lines.slice();
+  const ordered: EtchLine[] = [];
   let at: Point = { x: 0, y: 0 }; // the machine's origin
+  const away = (p: Point) => (p.x - at.x) ** 2 + (p.y - at.y) ** 2;
   while (left.length > 0) {
     let best = 0;
-    let bestCorner = 0;
     let bestDistance = Infinity;
+    let fromEnd = false;
     for (let i = 0; i < left.length; i++) {
-      const outline = left[i];
-      for (let k = 0; k < outline.length; k++) {
-        const dx = outline[k].x - at.x;
-        const dy = outline[k].y - at.y;
-        const distance = dx * dx + dy * dy;
-        if (distance < bestDistance) {
-          bestDistance = distance;
-          best = i;
-          bestCorner = k;
-        }
+      const { points, closed } = left[i];
+      const start = away(points[0]);
+      const end = closed ? Infinity : away(points[points.length - 1]);
+      if (Math.min(start, end) < bestDistance) {
+        best = i;
+        bestDistance = Math.min(start, end);
+        fromEnd = end < start;
       }
     }
-    const [outline] = left.splice(best, 1);
-    ordered.push([...outline.slice(bestCorner), ...outline.slice(0, bestCorner)]);
-    at = outline[bestCorner];
+    const line = left[best];
+    left[best] = left[left.length - 1]; // order of `left` does not matter, and this is quicker than closing the gap
+    left.pop();
+    const points = fromEnd ? line.points.slice().reverse() : line.points;
+    ordered.push({ points, closed: line.closed });
+    at = line.closed ? points[0] : points[points.length - 1];
   }
   return ordered;
 }

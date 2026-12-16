@@ -14,12 +14,13 @@
  * put LWPOLYLINE under an R12 header with none of this. Strict programs
  * refused the file.)
  *
- * What a file holds: closed outlines in millimetres on two layers, so each
- * operation can be given its own power and speed in the laser software —
- * ENGRAVE (blue) for the artwork, to be filled, and CUT (red) for the
- * pendant's edge and holes. They are written in the order they should run:
- * see `buildLaserExportAssets` in lib/laser-export.ts, which also turns the
- * pendant's 100 x 116 viewBox into millimetres before this is called.
+ * What a file holds, in millimetres, on two layers, so each operation can be
+ * given its own power and speed in the laser software: ENGRAVE (blue), the
+ * artwork as single lines to be followed once and not filled, and CUT (red),
+ * the closed outlines of the pendant's edge and holes. They are written in
+ * the order they should run: see `buildLaserExportAssets` in
+ * lib/laser-export.ts, which also turns the pendant's 100 x 116 viewBox into
+ * millimetres before this is called.
  *
  * Plain text against a fixed spec, so no DXF library is pulled in for it.
  */

@@ -5,6 +5,7 @@
  */
 import assert from 'node:assert/strict';
 import { buildDxf } from '../lib/dxf-writer';
+import { etchLines } from '../lib/etch-lines';
 import { orderForTravel, windByNesting } from '../lib/laser-outlines';
 import { signedArea } from '../lib/pendant-geometry';
 import { flattenPath, simplifyPolyline } from '../lib/svg-path-flatten';
@@ -28,13 +29,51 @@ assert.deepEqual(simplifyPolyline(square, 0.001), [{ x: 0, y: 0 }, { x: 10, y: 0
 // A ring with an island in its hole, all handed over clockwise: outer and island come back anticlockwise, the hole clockwise.
 const box = (min: number, max: number) => [{ x: min, y: min }, { x: min, y: max }, { x: max, y: max }, { x: max, y: min }];
 assert.deepEqual(windByNesting([box(4, 6), box(0, 10), box(2, 8)]).map((o) => Math.sign(signedArea(o))), [1, 1, -1]);
-// Travel: from the origin the near square comes first, and the far one is entered at its corner nearest to where that ended.
-const [near, far] = orderForTravel([box(20, 21), box(1, 2)]);
-assert.deepEqual([near[0], far[0]], [{ x: 1, y: 1 }, { x: 20, y: 20 }]);
-assert.equal(far.length, 4);
+// Travel: from the origin the near line comes first, and the far one is started from the end nearer to where that stopped.
+const open = (...xs: number[]) => ({ points: xs.map((x) => ({ x, y: 0 })), closed: false });
+assert.deepEqual(orderForTravel([open(30, 20), open(1, 2)]), [open(1, 2), open(20, 30)]);
+
+// Etching, on a small picture: `on` says which pixels are ink.
+const SIDE = 160;
+const etch = (on: (x: number, y: number) => boolean) =>
+  etchLines(
+    Uint8Array.from({ length: SIDE * SIDE }, (_, i) => (on(i % SIDE, Math.floor(i / SIDE)) ? 1 : 0)),
+    SIDE,
+    SIDE,
+    { solidWidth: 10, crowded: 4, spacing: 6, shading: 4.5, minLength: 6, tolerance: 0.2 },
+  );
+const inside = (v: number) => v > 20 && v < 140;
+const lengthOf = (points: Array<{ x: number; y: number }>) =>
+  points.slice(1).reduce((sum, p, i) => sum + Math.hypot(p.x - points[i].x, p.y - points[i].y), 0);
+// A pen stroke is one line down its middle, not two down its sides: upright, and at a slant (which once lost whole stretches).
+for (const slant of [0, 0.4, 1]) {
+  const stroke = etch((x, y) => inside(y) && Math.abs(x - 10 - y * slant) <= 2);
+  assert.equal(stroke.length, 1, `slant ${slant}`);
+  assert.ok(lengthOf(stroke[0].points) > 110 * Math.hypot(1, slant), `slant ${slant}`);
+  assert.ok(stroke[0].points.every((p) => Math.abs(p.x - 10.5 - (p.y - 0.5) * slant) < 1.5), `slant ${slant}`);
+}
+// Two strokes that cross are two lines, straight through. A ring is one closed line.
+assert.equal(etch((x, y) => (inside(x) && Math.abs(y - 80) <= 1) || (inside(y) && Math.abs(x - 80) <= 1)).length, 2);
+const ring = etch((x, y) => Math.abs(Math.hypot(x - 80, y - 80) - 50) <= 1.5);
+assert.deepEqual(ring.map((l) => l.closed), [true]);
+// A dot too small to shade is one little ring inside it.
+const dot = etch((x, y) => Math.hypot(x - 80, y - 80) < 7);
+assert.deepEqual(dot.map((l) => l.closed), [true]);
+assert.ok(dot[0].points.every((p) => Math.hypot(p.x - 80.5, p.y - 80.5) < 6));
+// A solid is shaded with lines that stay inside it, apart from each other, and leave no bare patch.
+const shading = etch((x, y) => inside(x) && inside(y));
+const dots = shading.map(({ points }) => points.slice(1).flatMap((p, i) => {
+  const n = Math.ceil(Math.hypot(p.x - points[i].x, p.y - points[i].y));
+  return Array.from({ length: n + 1 }, (_, k) => ({ x: points[i].x + ((p.x - points[i].x) * k) / n, y: points[i].y + ((p.y - points[i].y) * k) / n }));
+}));
+assert.ok(shading.length > 10 && dots.flat().every((p) => p.x > 20 && p.x < 141 && p.y > 20 && p.y < 141));
+const gapTo = (p: { x: number; y: number }, others: typeof dots) => Math.min(...others.flat().map((q) => Math.hypot(p.x - q.x, p.y - q.y)));
+assert.ok(dots.every((line, i) => line.every((p) => gapTo(p, dots.filter((_, j) => j !== i)) > 2)));
+for (let y = 25; y < 136; y += 10) for (let x = 25; x < 136; x += 10) assert.ok(gapTo({ x, y }, dots) < 6, `bare at ${x},${y}`);
+assert.deepEqual(etch(() => false), []);
 
 const dxf = buildDxf([
-  { layer: 'ENGRAVE', closed: true, points: [{ x: 1, y: 1 }, { x: 2, y: 1 }, { x: 2, y: 2.00000004 }] },
+  { layer: 'ENGRAVE', closed: false, points: [{ x: 1, y: 1 }, { x: 2, y: 1 }, { x: 2, y: 2.00000004 }] },
   { layer: 'CUT', closed: true, points: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }] },
 ]);
 const lines = dxf.split('\r\n');
