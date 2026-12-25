@@ -88,10 +88,12 @@ const CUT_SIMPLIFY_MM = 0.0005;
 /**
  * How wide a line the laser burns. Wide ink (hair, an eyebrow, a pupil) is
  * filled in its own shape, with the beam kept half of this inside the edge;
- * a pen stroke becomes one line. Set it to the workshop's spot.
+ * a pen stroke becomes one line. 0.02 mm is a fine fibre laser, the width of
+ * the sketch's thinnest strokes; a wider beam still gets every feature in
+ * its place, only a little heavier.
  */
-const SPOT_MM = 0.04;
-/** Two strokes side by side are never closer than this: a spot's width of burn and as much bare metal between. */
+const SPOT_MM = 0.02;
+/** Two strokes side by side are never closer than this, so they stay apart on a beam up to twice SPOT_MM. */
 const LINE_SPACING_MM = 0.06;
 /** A line shorter than this is a stop, a dot and a start, and is left out. */
 const MIN_LINE_MM = 0.06;

@@ -63,7 +63,16 @@ export async function POST(request: Request): Promise<Response> {
     const folder = orderFolder(parsed.value.sketch);
     after(() => keepFiles(folder, made, parsed.value.designType, { userId: maker.id, phone: null }));
     const { threeDm, ...result } = made.result;
-    return Response.json({ success: true, ...result, threeDmBase64: Buffer.from(threeDm).toString('base64') });
+    // Streamed: Vercel refuses a reply over 4.5 MB unless it is streamed, and
+    // the files for a detailed design are bigger than that.
+    const json = new TextEncoder().encode(JSON.stringify({ success: true, ...result, threeDmBase64: Buffer.from(threeDm).toString('base64') }));
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (let at = 0; at < json.length; at += 1 << 16) controller.enqueue(json.subarray(at, at + (1 << 16)));
+        controller.close();
+      },
+    });
+    return new Response(stream, { headers: { 'Content-Type': 'application/json' } });
   } catch (error) {
     console.error('[export-laser]', error instanceof Error ? error.message : error);
     return fail('We couldn\'t prepare the files. Please try again.', 502);
